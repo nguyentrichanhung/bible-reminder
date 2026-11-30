@@ -41,3 +41,13 @@ grep -RniE 'fixture|testreader|test_reader|READER_PACKAGE' app/lib app/android/a
 Output: APK filename search `(none)`; extracted-byte search no matches; source search only `app/lib/main.dart:28: readerPackage: const String.fromEnvironment('READER_PACKAGE'),`. This is a marker-based check, not proof against arbitrarily renamed fixture code. The release command supplied no define; `String.fromEnvironment` defaults to empty and `app/lib/data/android_usage_source.dart` returns unavailable for an empty package. Additionally, `adb install -r app/build/app/outputs/flutter-apk/app-release.apk`, force-stop and start on the permission-granted emulator showed [“Môi trường này không thể đo.”](screenshots/release-unavailable.png), not a measured zero.
 
 The first `flutter build apk --release`, run concurrently with the debug Flutter build, failed in `:app:compileReleaseJavaWithJavac`: generated `GeneratedPluginRegistrant.java` referred to missing `dev.flutter.plugins.integration_test.IntegrationTestPlugin`. A subsequent non-concurrent release build succeeded. The evidence is consistent with a shared generated-file race during concurrent builds, but the cause was not independently proven; avoid concurrent Flutter builds in the same checkout.
+
+## Post-fix re-verification (same day, after the whole-branch fixes)
+
+`flutter analyze` — no issues; `timeout 300 flutter test` — 57 tests passed and the process exited (the earlier hang is gone); `cd app/android && ./gradlew testDebugUnitTest` — BUILD SUCCESSFUL, 12 Kotlin cases, 0 failures.
+
+Emulator, debug build with `--dart-define=READER_PACKAGE=vn.biblereminder.testreader`, fresh app data, Usage Access granted: first run showed goal setup. The test reader was foregrounded ~200 s; reopening Bible Reminder then showed [Today](screenshots/today-measured.png) `3 phút`, `Còn 7 phút`, with the bar at roughly 30 %, and [album](screenshots/album.png) `Đã hoàn tất 0/3 tranh`, `Hạt giống — Đã mở 0/3 mảnh`, next threshold 15 minutes. So the measured value tracks observed foreground time and does **not** unlock anything below the threshold after the corroboration change.
+
+Note: the app's local data was cleared between the earlier 20-minute observation and this one by reinstalling the app, so the album legitimately reset to 0/3. The 20-minute unlock earlier in this record still stands as the observed unlock evidence.
+
+Still unverified after the fixes: lock-screen behaviour, revocation through the Settings UI (the walkthrough uses `appops`), time-zone change on a device, backup exclusion on a real device, and everything iOS. Album artwork and the 15/30/45 — 60/75/90 — 120/150/180 thresholds remain development placeholders.
