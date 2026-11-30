@@ -1,6 +1,7 @@
 # Miscellaneous
 *.class
 *.lock
+!app/pubspec.lock
 *.log
 *.pyc
 *.swp
@@ -51,6 +52,8 @@ unlinked_spec.ds
 .widget_preview/
 
 # Android related
+*.avd/
+.android/avd/
 **/android/**/gradle-wrapper.jar
 .gradle/
 **/android/captures/
