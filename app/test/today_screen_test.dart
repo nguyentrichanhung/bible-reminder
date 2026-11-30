@@ -1,11 +1,12 @@
 import 'dart:io';
 
+import 'package:bible_reminder/data/android_usage_source.dart';
 import 'package:bible_reminder/data/local_store.dart';
-import 'package:bible_reminder/data/refresh_coordinator.dart';
 import 'package:bible_reminder/data/usage_source.dart';
+import 'package:bible_reminder/data/usage_source_factory.dart';
 import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
-import 'package:bible_reminder/screens/today_screen.dart';
+import 'package:bible_reminder/main.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -14,12 +15,16 @@ class FakeSource implements UsageSource {
   FakeSource(this.status, [this.seconds]);
   UsageStatus status;
   int? seconds;
+  int calls = 0;
   @override
-  Future<UsageDay> readDay(DayWindow day) async => UsageDay(
-    localDateKey: day.localDateKey,
-    status: status,
-    seconds: seconds,
-  );
+  Future<UsageDay> readDay(DayWindow day) async {
+    calls++;
+    return UsageDay(
+      localDateKey: day.localDateKey,
+      status: status,
+      seconds: seconds,
+    );
+  }
 }
 
 void main() {
@@ -32,38 +37,69 @@ void main() {
       databaseFactory: databaseFactoryFfi,
       path: '${dir.path}/test.db',
     );
+    await store.save(Goal.parse('15')!);
   });
   tearDown(() async {
     await store.close();
     await dir.delete(recursive: true);
   });
 
-  Future<void> show(
-    WidgetTester tester,
-    FakeSource source, {
-    VoidCallback? journal,
-  }) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TodayScreen(
-            goal: Goal.parse('15')!,
-            coordinator: RefreshCoordinator(
-              source: source,
-              store: store,
-              sourceKey: 'test',
-            ),
-            onEdit: () {},
-            onJournal: journal ?? () {},
-          ),
-        ),
-      ),
-    );
+  Future<void> settle(WidgetTester tester) async {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 500)),
     );
     await tester.pumpAndSettle();
   }
+
+  Future<void> show(
+    WidgetTester tester,
+    FakeSource source, {
+    DateTime? date,
+  }) async {
+    await tester.pumpWidget(
+      MyApp(
+        store: store,
+        usageSource: source,
+        clock: () => date ?? DateTime(2026, 1, 1),
+      ),
+    );
+    await settle(tester);
+  }
+
+  String key(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  Future<void> add(DateTime date, int seconds) => store.upsertMeasuredDay(
+    'platform',
+    UsageDay(
+      localDateKey: key(date),
+      status: UsageStatus.measured,
+      seconds: seconds,
+    ),
+  );
+
+  test('factory selects Android and honest iOS placeholder', () async {
+    expect(
+      createUsageSource(
+        platform: TargetPlatform.android,
+        readerPackage: 'reader',
+      ),
+      isA<AndroidUsageSource>(),
+    );
+    final source = createUsageSource(
+      platform: TargetPlatform.iOS,
+      readerPackage: 'reader',
+    );
+    expect(source, isNot(isA<AndroidUsageSource>()));
+    final day = await source.readDay(
+      DayWindow(
+        localDateKey: '2026-01-01',
+        startUtc: DateTime.utc(2026),
+        endUtc: DateTime.utc(2026, 1, 2),
+      ),
+    );
+    expect(day.status, UsageStatus.unavailable);
+    expect(day.seconds, isNull);
+  });
 
   for (final entry in [
     (12, 'Còn 3 phút', .8),
@@ -96,53 +132,88 @@ void main() {
       expect(find.text(entry.$2), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(find.text('0 phút'), findsNothing);
-      expect(find.text('Tháng này: chưa có số liệu'), findsOneWidget);
-      expect(find.text('Năm nay: chưa có số liệu'), findsOneWidget);
+      expect(
+        find.text(
+          'Tháng này (tính đến hôm nay): chưa có số liệu (thiếu 1 ngày)',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Năm nay (tính đến hôm nay): chưa có số liệu (thiếu 1 ngày)'),
+        findsOneWidget,
+      );
       if (entry.$1 == UsageStatus.permissionMissing) {
         expect(find.text('Mở cài đặt'), findsOneWidget);
       }
     });
   }
-  testWidgets('totals mark incomplete history and journal link works', (
+  testWidgets('January first labels both totals elapsed', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 720));
+    expect(find.text('Tháng này (tính đến hôm nay): 12 phút'), findsOneWidget);
+    expect(find.text('Năm nay (tính đến hôm nay): 12 phút'), findsOneWidget);
+  });
+  testWidgets('first of another month labels elapsed and year missing days', (
     tester,
   ) async {
-    var opened = false;
     await show(
       tester,
       FakeSource(UsageStatus.measured, 720),
-      journal: () => opened = true,
+      date: DateTime(2026, 3, 1),
     );
-    final now = DateTime.now();
+    expect(find.text('Tháng này (tính đến hôm nay): 12 phút'), findsOneWidget);
     expect(
-      find.text('Tháng này: 12 phút${now.day == 1 ? '' : ' (chưa đầy đủ)'}'),
+      find.text('Năm nay (tính đến hôm nay): 12 phút (thiếu 59 ngày)'),
       findsOneWidget,
     );
-    expect(
-      find.text(
-        'Năm nay: 12 phút${now.month == 1 && now.day == 1 ? '' : ' (chưa đầy đủ)'}',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Xem biểu đồ'));
-    expect(opened, isTrue);
   });
-
-  testWidgets('resumed invalid measurement does not show stored today', (
+  testWidgets('month gap is counted', (tester) async {
+    await tester.runAsync(() => add(DateTime(2026, 3, 1), 60));
+    await show(
+      tester,
+      FakeSource(UsageStatus.measured, 720),
+      date: DateTime(2026, 3, 3),
+    );
+    expect(
+      find.text('Tháng này (tính đến hôm nay): 13 phút (thiếu 1 ngày)'),
+      findsOneWidget,
+    );
+  });
+  testWidgets('fully measured month remains explicitly elapsed', (
     tester,
   ) async {
-    final source = FakeSource(UsageStatus.measured, 720);
-    await show(tester, source);
-    expect(find.text('12 phút'), findsOneWidget);
-    source.status = UsageStatus.pending;
-    source.seconds = null;
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    await tester.runAsync(() async {
+      for (var day = 1; day < 32; day++) {
+        await add(DateTime(2026, 3, day), 60);
+      }
+    });
+    await show(
+      tester,
+      FakeSource(UsageStatus.measured, 720),
+      date: DateTime(2026, 3, 31),
     );
-    await tester.pumpAndSettle();
-    expect(find.text('Số đo hôm nay chưa sẵn sàng.'), findsOneWidget);
-    expect(find.text('12 phút'), findsNothing);
-    expect(find.textContaining('12 phút'), findsNothing);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Tháng này (tính đến hôm nay): 42 phút'), findsOneWidget);
   });
+  testWidgets(
+    'tab return does not refresh; resume refreshes and discards stale today',
+    (tester) async {
+      final source = FakeSource(UsageStatus.measured, 720);
+      await show(tester, source);
+      expect(source.calls, 1);
+      await tester.tap(find.text('Xem biểu đồ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nhật ký — sắp ra mắt'), findsOneWidget);
+      await tester.tap(find.text('Hôm nay').last);
+      await tester.pumpAndSettle();
+      expect(source.calls, 1);
+      source.status = UsageStatus.pending;
+      source.seconds = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(source.calls, 2);
+      expect(find.text('Số đo hôm nay chưa sẵn sàng.'), findsOneWidget);
+      expect(find.text('12 phút'), findsNothing);
+      expect(find.textContaining('12 phút'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    },
+  );
 }

@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import 'data/android_usage_source.dart';
 import 'data/goal_store.dart';
 import 'data/local_store.dart';
 import 'data/refresh_coordinator.dart';
+import 'data/usage_source.dart';
+import 'data/usage_source_factory.dart';
+import 'domain/usage.dart';
 import 'domain/goal.dart';
 import 'screens/goal_setup_screen.dart';
 import 'screens/today_screen.dart';
@@ -15,7 +19,8 @@ Future<void> main() async {
   runApp(
     MyApp(
       store: store,
-      usageSource: AndroidUsageSource(
+      usageSource: createUsageSource(
+        platform: defaultTargetPlatform,
         readerPackage: const String.fromEnvironment('READER_PACKAGE'),
       ),
     ),
@@ -23,20 +28,25 @@ Future<void> main() async {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, required this.store, this.usageSource});
+  const MyApp({super.key, required this.store, this.usageSource, this.clock});
   final GoalStore store;
-  final AndroidUsageSource? usageSource;
+  final UsageSource? usageSource;
+  final DateTime Function()? clock;
 
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   late Future<Goal?> _initialGoal;
   Goal? _goal;
   bool _editing = false;
   int _tab = 0;
   RefreshCoordinator? _coordinator;
+  UsageDay? _usage;
+  String? _month;
+  String? _year;
+  int _request = 0;
 
   @override
   void initState() {
@@ -45,12 +55,98 @@ class _MyAppState extends State<MyApp> {
     final store = widget.store;
     if (store is LocalStore) {
       final source =
-          widget.usageSource ?? AndroidUsageSource(readerPackage: '');
+          widget.usageSource ??
+          createUsageSource(platform: defaultTargetPlatform, readerPackage: '');
       _coordinator = RefreshCoordinator(
         source: source,
         store: store,
-        sourceKey: source.readerPackage,
+        sourceKey: source is AndroidUsageSource
+            ? source.readerPackage
+            : 'platform',
       );
+    }
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  String _key(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _refresh() async {
+    final request = ++_request;
+    final now = widget.clock?.call() ?? DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final end = DateTime(now.year, now.month, now.day + 1);
+    final key = _key(start);
+    setState(() {
+      _usage = null;
+      _month = null;
+      _year = null;
+    });
+    final coordinator = _coordinator;
+    try {
+      final usage = coordinator == null
+          ? UsageDay(localDateKey: key, status: UsageStatus.unavailable)
+          : await coordinator.refresh(
+              DayWindow(
+                localDateKey: key,
+                startUtc: start.toUtc(),
+                endUtc: end.toUtc(),
+              ),
+            );
+      Future<String> total(DateTime first) async {
+        final days = coordinator == null
+            ? <UsageDay>[]
+            : await coordinator.store.readDays(
+                coordinator.sourceKey,
+                _key(first),
+                _key(end),
+              );
+        final valid = days
+            .where(
+              (day) =>
+                  day.localDateKey != key ||
+                  usage.status == UsageStatus.measured,
+            )
+            .toList();
+        final count =
+            DateTime.utc(start.year, start.month, start.day)
+                .difference(DateTime.utc(first.year, first.month, first.day))
+                .inDays +
+            1;
+        final missing = count - valid.length;
+        final value = valid.isEmpty
+            ? 'chưa có số liệu'
+            : '${valid.fold<int>(0, (sum, day) => sum + day.seconds!) ~/ 60} phút';
+        return '$value${missing > 0 ? ' (thiếu $missing ngày)' : ''}';
+      }
+
+      final month = await total(DateTime(now.year, now.month));
+      final year = await total(DateTime(now.year));
+      if (mounted && request == _request) {
+        setState(() {
+          _usage = usage;
+          _month = month;
+          _year = year;
+        });
+      }
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() {
+          _usage = UsageDay(localDateKey: key, status: UsageStatus.unavailable);
+        });
+      }
     }
   }
 
@@ -101,7 +197,9 @@ class _MyAppState extends State<MyApp> {
           body: _tab == 0
               ? TodayScreen(
                   goal: goal,
-                  coordinator: _coordinator,
+                  usage: _usage,
+                  month: _month,
+                  year: _year,
                   onEdit: () => setState(() => _editing = true),
                   onJournal: () => setState(() => _tab = 1),
                 )

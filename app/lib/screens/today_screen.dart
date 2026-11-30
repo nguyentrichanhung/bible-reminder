@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import '../data/refresh_coordinator.dart';
 import '../domain/goal.dart';
 import '../domain/progress.dart';
 import '../domain/usage.dart';
@@ -10,12 +9,16 @@ class TodayScreen extends StatefulWidget {
   const TodayScreen({
     super.key,
     required this.goal,
-    required this.coordinator,
+    required this.usage,
+    required this.month,
+    required this.year,
     required this.onEdit,
     required this.onJournal,
   });
   final Goal goal;
-  final RefreshCoordinator? coordinator;
+  final UsageDay? usage;
+  final String? month;
+  final String? year;
   final VoidCallback onEdit;
   final VoidCallback onJournal;
 
@@ -23,103 +26,7 @@ class TodayScreen extends StatefulWidget {
   State<TodayScreen> createState() => _TodayScreenState();
 }
 
-class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
-  UsageDay? _usage;
-  String? _month;
-  String? _year;
-  int _request = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _refresh();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
-  }
-
-  String _key(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-
-  Future<void> _refresh() async {
-    final request = ++_request;
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(now.year, now.month, now.day + 1);
-    final key = _key(start);
-    if (mounted) {
-      setState(() {
-        _usage = null;
-        _month = null;
-        _year = null;
-      });
-    }
-    final coordinator = widget.coordinator;
-    try {
-      final usage = coordinator == null
-          ? UsageDay(localDateKey: key, status: UsageStatus.unavailable)
-          : await coordinator.refresh(
-              DayWindow(
-                localDateKey: key,
-                startUtc: start.toUtc(),
-                endUtc: end.toUtc(),
-              ),
-            );
-      String? month;
-      String? year;
-      if (coordinator != null) {
-        Future<String> total(DateTime first) async {
-          final days = await coordinator.store.readDays(
-            coordinator.sourceKey,
-            _key(first),
-            _key(end),
-          );
-          final valid = days
-              .where(
-                (day) =>
-                    day.localDateKey != key ||
-                    usage.status == UsageStatus.measured,
-              )
-              .toList();
-          if (valid.isEmpty) return 'chưa có số liệu';
-          final count =
-              DateTime.utc(start.year, start.month, start.day)
-                  .difference(DateTime.utc(first.year, first.month, first.day))
-                  .inDays +
-              1;
-          final minutes =
-              valid.fold<int>(0, (sum, day) => sum + day.seconds!) ~/ 60;
-          return '$minutes phút${valid.length < count ? ' (chưa đầy đủ)' : ''}';
-        }
-
-        month = await total(DateTime(now.year, now.month));
-        year = await total(DateTime(now.year));
-      }
-      if (mounted && request == _request) {
-        setState(() {
-          _usage = usage;
-          _month = month;
-          _year = year;
-        });
-      }
-    } catch (_) {
-      if (mounted && request == _request) {
-        setState(() {
-          _usage = UsageDay(localDateKey: key, status: UsageStatus.unavailable);
-        });
-      }
-    }
-  }
-
+class _TodayScreenState extends State<TodayScreen> {
   Future<void> _openSettings() async {
     try {
       await const MethodChannel('vn.biblereminder/usage')
@@ -141,7 +48,7 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final usage = _usage;
+    final usage = widget.usage;
     final progress = usage == null
         ? null
         : GoalProgress.from(widget.goal, usage);
@@ -194,9 +101,13 @@ class _TodayScreenState extends State<TodayScreen> with WidgetsBindingObserver {
               ),
             const SizedBox(height: 24),
             const Divider(),
-            Text('Tháng này: ${_month ?? 'chưa có số liệu'}'),
+            Text(
+              'Tháng này (tính đến hôm nay): ${widget.month ?? 'chưa có số liệu'}',
+            ),
             const SizedBox(height: 12),
-            Text('Năm nay: ${_year ?? 'chưa có số liệu'}'),
+            Text(
+              'Năm nay (tính đến hôm nay): ${widget.year ?? 'chưa có số liệu'}',
+            ),
             const SizedBox(height: 12),
             TextButton(
               onPressed: widget.onJournal,

@@ -1,0 +1,22 @@
+import 'package:flutter/foundation.dart';
+
+import '../domain/usage.dart';
+import 'android_usage_source.dart';
+import 'usage_source.dart';
+
+UsageSource createUsageSource({
+  required TargetPlatform platform,
+  required String readerPackage,
+}) {
+  if (platform == TargetPlatform.android) {
+    return AndroidUsageSource(readerPackage: readerPackage);
+  }
+  return _UnavailableUsageSource();
+}
+
+// Task 8 replaces the iOS placeholder with the Screen Time source and report view.
+class _UnavailableUsageSource implements UsageSource {
+  @override
+  Future<UsageDay> readDay(DayWindow day) async =>
+      UsageDay(localDateKey: day.localDateKey, status: UsageStatus.unavailable);
+}
