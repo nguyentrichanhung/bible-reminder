@@ -12,6 +12,10 @@ Host: Linux, Flutter 3.50.1 stable; Android emulator `sdk_gphone64_x86_64`, Andr
 | iOS | not run | No command: no macOS/Xcode or iOS Simulator on this host; Android and fake results do not establish iOS behavior. |
 | Physical device and store | blocked | No command: deferred release gate. Real reader, permission changes, lock/reboot, midnight/time-zone changes, accessibility, artwork/font rights, backup, store privacy and signed internal builds remain unverified. |
 
+## Release gates
+
+The app cannot ship until users can confirm which reading app is measured, and measurement must stay off until that confirmation and Usage Access have both been granted.
+
 ## Android emulator observations
 
 Built with `cd app && flutter build apk --debug --dart-define=READER_PACKAGE=vn.biblereminder.testreader`; installed that APK and `tools/test_reader/app/build/outputs/apk/debug/app-debug.apk` with `adb install -r`. Used `adb shell pm clear vn.biblereminder.bible_reminder` followed by `adb shell am start -n vn.biblereminder.bible_reminder/.MainActivity`. First launch showed [goal setup](screenshots/goal-setup.png); accepted 10 minutes. Increased the value in edit and canceled, then force-stopped and relaunched: goal remained 10. All four tabs opened.
