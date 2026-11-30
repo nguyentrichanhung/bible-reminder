@@ -34,6 +34,30 @@ void main() {
     }
   });
 
+  testWidgets('selected navigation indicator renders in monochrome', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MyApp(store: InMemoryGoalStore(initialGoal: Goal.parse('30'))),
+    );
+    await tester.pumpAndSettle();
+
+    void expectIndicatorIsMonochrome(int index) {
+      final indicator = find.byType(NavigationIndicator).at(index);
+      final ink = tester.widget<Ink>(
+        find.descendant(of: indicator, matching: find.byType(Ink)),
+      );
+      final color = (ink.decoration! as ShapeDecoration).color!;
+      expect(color.r, color.g);
+      expect(color.g, color.b);
+    }
+
+    expectIndicatorIsMonochrome(0);
+    await tester.tap(find.text('Nhật ký').last);
+    await tester.pumpAndSettle();
+    expectIndicatorIsMonochrome(1);
+  });
+
   testWidgets('invalid input reports error and does not save', (tester) async {
     final store = InMemoryGoalStore();
     await tester.pumpWidget(MyApp(store: store));
