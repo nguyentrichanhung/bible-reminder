@@ -13,7 +13,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(
-      find.text('Không thể mở dữ liệu. Dữ liệu hiện có không bị thay đổi.'),
+      find.text('Không thể mở dữ liệu trên máy này.'),
       findsOneWidget,
     );
     expect(find.text('Thiết lập mục tiêu'), findsNothing);

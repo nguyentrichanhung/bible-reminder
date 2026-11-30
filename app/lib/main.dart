@@ -36,7 +36,7 @@ Future<void> startApp(Future<GoalStore> Function() openStore) async {
               child: Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  'Không thể mở dữ liệu. Dữ liệu hiện có không bị thay đổi.',
+                  'Không thể mở dữ liệu trên máy này.',
                 ),
               ),
             ),
