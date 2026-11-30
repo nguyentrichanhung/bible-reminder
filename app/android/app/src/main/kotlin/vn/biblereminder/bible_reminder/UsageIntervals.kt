@@ -20,7 +20,7 @@ fun computeUsageDay(events: List<UsageEvent>, selected: String, start: Long, end
         } else {
             val from = active.remove(event.activity)
             if (from != null) addInterval(from, event.time)
-            else if (event.time >= start && event.time < end) addInterval(start, event.time)
+            else if (event.time >= start) addInterval(start, event.time)
         }
     }
     for (from in active.values) addInterval(from, end)
