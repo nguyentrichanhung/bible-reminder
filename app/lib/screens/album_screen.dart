@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/album.dart';
 
 class AlbumScreen extends StatelessWidget {
-  const AlbumScreen({super.key, required this.album});
+  const AlbumScreen({super.key, required this.album, this.hasError = false});
   final Album? album;
+  final bool hasError;
 
   @override
   Widget build(BuildContext context) {
+    if (hasError) return const Center(child: Text('Không thể tải bộ tranh.'));
     final state = album;
     if (state == null) return const Center(child: Text('Đang tải bộ tranh.'));
     return ListView(

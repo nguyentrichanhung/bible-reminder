@@ -17,6 +17,9 @@ UsageSource createUsageSource({
 // Task 8 replaces the iOS placeholder with the Screen Time source and report view.
 class _UnavailableUsageSource implements UsageSource {
   @override
+  bool get countsAsMeasurement => false;
+
+  @override
   Future<UsageDay> readDay(DayWindow day) async =>
       UsageDay(localDateKey: day.localDateKey, status: UsageStatus.unavailable);
 }

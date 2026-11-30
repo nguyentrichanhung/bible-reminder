@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class FakeSource implements UsageSource {
+  @override
+  bool get countsAsMeasurement => true;
   final calls = List.generate(3, (_) => Completer<UsageDay>());
   var count = 0;
   @override

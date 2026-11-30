@@ -6,6 +6,9 @@ import 'usage_source.dart';
 class AndroidUsageSource implements UsageSource {
   AndroidUsageSource({required this.readerPackage});
 
+  @override
+  bool get countsAsMeasurement => true;
+
   final String readerPackage;
   static const _channel = MethodChannel('vn.biblereminder/usage');
 

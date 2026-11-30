@@ -16,7 +16,7 @@ class RefreshCoordinator {
   Future<UsageDay> refresh(DayWindow day) {
     final result = _tail.then((_) async {
       final usage = await source.readDay(day);
-      if (usage.status == UsageStatus.measured) {
+      if (source.countsAsMeasurement && usage.status == UsageStatus.measured) {
         await store.upsertMeasuredDay(sourceKey, usage);
       }
       return usage;

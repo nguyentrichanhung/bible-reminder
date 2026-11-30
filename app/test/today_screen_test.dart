@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class FakeSource implements UsageSource {
+  @override
+  bool get countsAsMeasurement => true;
   FakeSource(this.status, [this.seconds]);
   UsageStatus status;
   int? seconds;

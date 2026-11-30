@@ -55,6 +55,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   RefreshCoordinator? _coordinator;
   UsageDay? _usage;
   Album? _album;
+  bool _albumError = false;
   String? _month;
   String? _year;
   List<UsageDay> _journalDays = [];
@@ -109,6 +110,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     final key = _key(start);
     setState(() {
       _usage = null;
+      _albumError = false;
       _month = null;
       _year = null;
       _journalDays = [];
@@ -180,6 +182,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted && request == _request) {
         setState(() {
+          _albumError = true;
           _usage = UsageDay(localDateKey: key, status: UsageStatus.unavailable);
           _journalDays = [_usage!];
         });
@@ -246,7 +249,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   days: _journalDays,
                 )
               : _tab == 2
-              ? AlbumScreen(album: _album)
+              ? AlbumScreen(album: _album, hasError: _albumError)
               : Center(child: Text('${labels[_tab]} — sắp ra mắt')),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
