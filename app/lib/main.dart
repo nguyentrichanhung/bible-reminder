@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'data/android_usage_source.dart';
 import 'data/goal_store.dart';
 import 'data/local_store.dart';
 import 'domain/goal.dart';
@@ -9,12 +10,20 @@ import 'ui/editorial_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = await LocalStore.open();
-  runApp(MyApp(store: store));
+  runApp(
+    MyApp(
+      store: store,
+      usageSource: AndroidUsageSource(
+        readerPackage: const String.fromEnvironment('READER_PACKAGE'),
+      ),
+    ),
+  );
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, required this.store});
+  const MyApp({super.key, required this.store, this.usageSource});
   final GoalStore store;
+  final AndroidUsageSource? usageSource;
 
   @override
   State<MyApp> createState() => _MyAppState();
