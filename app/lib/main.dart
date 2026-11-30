@@ -11,6 +11,7 @@ import 'domain/album.dart';
 import 'domain/usage.dart';
 import 'domain/goal.dart';
 import 'screens/album_screen.dart';
+import 'screens/community_screen.dart';
 import 'screens/goal_setup_screen.dart';
 import 'screens/journal_screen.dart';
 import 'screens/today_screen.dart';
@@ -250,7 +251,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 )
               : _tab == 2
               ? AlbumScreen(album: _album, hasError: _albumError)
-              : Center(child: Text('${labels[_tab]} — sắp ra mắt')),
+              : const CommunityScreen(),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (index) => setState(() => _tab = index),

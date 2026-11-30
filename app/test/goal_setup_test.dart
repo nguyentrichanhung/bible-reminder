@@ -38,7 +38,7 @@ void main() {
               ? 'Chi tiết'
               : label == 'Bộ tranh'
               ? 'Hạt giống'
-              : '$label — sắp ra mắt',
+              : 'Chưa có bài đăng',
         ),
         findsOneWidget,
       );
