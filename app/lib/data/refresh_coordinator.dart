@@ -13,11 +13,18 @@ class RefreshCoordinator {
   final String sourceKey;
   Future<void> _tail = Future.value();
 
-  Future<UsageDay> refresh(DayWindow day) {
+  Future<UsageDay> refresh(DayWindow day, {required DateTime observedAt}) {
     final result = _tail.then((_) async {
       final usage = await source.readDay(day);
       if (source.countsAsMeasurement && usage.status == UsageStatus.measured) {
-        await store.upsertMeasuredDay(sourceKey, usage);
+        final observed = UsageDay(
+          localDateKey: usage.localDateKey,
+          status: usage.status,
+          seconds: usage.seconds,
+          observedAt: observedAt,
+        );
+        await store.upsertMeasuredDay(sourceKey, observed);
+        return observed;
       }
       return usage;
     });

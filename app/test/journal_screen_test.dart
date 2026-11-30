@@ -8,6 +8,7 @@ UsageDay measured(String date, int seconds) => UsageDay(
   localDateKey: date,
   status: UsageStatus.measured,
   seconds: seconds,
+  observedAt: DateTime.utc(2024, 3, 1),
 );
 
 void main() {

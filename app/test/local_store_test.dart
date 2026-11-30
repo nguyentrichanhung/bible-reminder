@@ -39,6 +39,57 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('v1 upgrade preserves legacy dates, values and unlocks until a fresh upsert', () async {
+    final path = '${directory.path}/legacy.db';
+    final legacy = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(version: 1),
+    );
+    await legacy.execute(
+      'CREATE TABLE goal (id INTEGER PRIMARY KEY, minutes INTEGER NOT NULL)',
+    );
+    await legacy.execute(
+      'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (source_key, local_date_key))',
+    );
+    await legacy.execute(
+      'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
+    );
+    await legacy.execute(
+      "INSERT INTO usage_days VALUES ('a', '2026-11-30', 900)",
+    );
+    await legacy.execute("INSERT INTO unlocked_pieces VALUES ('seed-1')");
+    await legacy.execute('INSERT INTO goal VALUES (1, 42)');
+    await legacy.close();
+    await store.close();
+    store = await LocalStore.open(
+      databaseFactory: databaseFactoryFfi,
+      path: path,
+    );
+    Future<UsageDay> row() async =>
+        (await store.readDays('a', '2026-11-29', '2026-12-02')).single;
+    final original = await row();
+    expect(original.localDateKey, '2026-11-30');
+    expect(original.seconds, 900);
+    expect(original.observedAt, isNull);
+    expect((await store.load())!.minutes, 42);
+    expect(await store.readUnlockedPieces(), {'seed-1'});
+
+    final observedAt = DateTime.utc(2026, 12, 1);
+    await store.upsertMeasuredDay(
+      'a',
+      UsageDay(
+        localDateKey: original.localDateKey,
+        status: UsageStatus.measured,
+        seconds: 720,
+        observedAt: observedAt,
+      ),
+    );
+    final replacement = await row();
+    expect(replacement.localDateKey, original.localDateKey);
+    expect(replacement.seconds, 720);
+    expect(replacement.observedAt, observedAt);
+    expect(await store.readUnlockedPieces(), {'seed-1'});
+  });
   test('goal survives reopening', () async {
     await store.save(Goal.parse('42')!);
     await store.close();
@@ -174,8 +225,12 @@ void main() {
       startUtc: DateTime.utc(2026, 11, 30),
       endUtc: DateTime.utc(2026, 12, 1),
     );
-    final first = coordinator.refresh(window);
-    final second = coordinator.refresh(window);
+    final observedAt = DateTime.utc(2026, 12, 1, 0, 1);
+    final first = coordinator.refresh(
+      window,
+      observedAt: DateTime.utc(2026, 11, 30, 12),
+    );
+    final second = coordinator.refresh(window, observedAt: observedAt);
     await Future<void>.delayed(Duration.zero);
     expect(source.count, 1);
     source.calls[1].complete(measured(window.localDateKey, 20));
@@ -184,15 +239,14 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(source.count, 2);
     await second;
-    final third = coordinator.refresh(window);
+    final third = coordinator.refresh(window, observedAt: observedAt);
     await Future<void>.delayed(Duration.zero);
     source.calls[2].complete(
       UsageDay(localDateKey: window.localDateKey, status: UsageStatus.pending),
     );
     await third;
-    expect(
-      (await store.readDays('a', '2026-11-30', '2026-12-01')).single.seconds,
-      20,
-    );
+    final row = (await store.readDays('a', '2026-11-30', '2026-12-01')).single;
+    expect(row.seconds, 20);
+    expect(row.observedAt, observedAt);
   });
 }

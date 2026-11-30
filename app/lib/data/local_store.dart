@@ -19,16 +19,22 @@ class LocalStore implements GoalStore {
     final db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) await _createReportingOffset(db);
+          // Leave old dates and values untouched; a fresh same-key upsert can replace them.
+          if (oldVersion < 3) {
+            await db.execute(
+              'ALTER TABLE usage_days ADD COLUMN observed_at INTEGER',
+            );
+          }
         },
         onCreate: (db, version) async {
           await db.execute(
             'CREATE TABLE goal (id INTEGER PRIMARY KEY CHECK (id = 1), minutes INTEGER NOT NULL)',
           );
           await db.execute(
-            'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (source_key, local_date_key))',
+            'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, observed_at INTEGER, PRIMARY KEY (source_key, local_date_key))',
           );
           await db.execute(
             'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
@@ -79,6 +85,7 @@ class LocalStore implements GoalStore {
         'source_key': sourceKey,
         'local_date_key': day.localDateKey,
         'seconds': day.seconds,
+        'observed_at': day.observedAt?.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       await _evaluateAlbum(txn, sourceKey);
     });
@@ -115,15 +122,17 @@ class LocalStore implements GoalStore {
       whereArgs: [sourceKey, fromDateKey, untilDateKey],
       orderBy: 'local_date_key',
     );
-    return rows
-        .map(
-          (row) => UsageDay(
-            localDateKey: row['local_date_key'] as String,
-            status: UsageStatus.measured,
-            seconds: row['seconds'] as int,
-          ),
-        )
-        .toList();
+    return rows.map((row) {
+      final observedAt = row['observed_at'] as int?;
+      return UsageDay(
+        localDateKey: row['local_date_key'] as String,
+        status: UsageStatus.measured,
+        seconds: row['seconds'] as int,
+        observedAt: observedAt == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(observedAt, isUtc: true),
+      );
+    }).toList();
   }
 
   Future<Set<String>> readUnlockedPieces() async =>

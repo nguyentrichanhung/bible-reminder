@@ -18,9 +18,16 @@ class FakeSource implements UsageSource {
   UsageStatus status;
   int? seconds;
   int calls = 0;
+  String? measuredDateKey;
   @override
   Future<UsageDay> readDay(DayWindow day) async {
     calls++;
+    if (measuredDateKey != null && measuredDateKey != day.localDateKey) {
+      return UsageDay(
+        localDateKey: day.localDateKey,
+        status: UsageStatus.pending,
+      );
+    }
     return UsageDay(
       localDateKey: day.localDateKey,
       status: status,
@@ -52,17 +59,25 @@ void main() {
     await tester.pump();
   }
 
+  String key(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
   Future<void> show(
     WidgetTester tester,
     FakeSource source, {
     DateTime? date,
+    DateTime Function()? clock,
+    Duration Function()? deviceOffset,
   }) async {
+    final effectiveClock = clock ?? () => date ?? DateTime(2026, 1, 1);
+    source.measuredDateKey ??= key(effectiveClock());
     await tester.runAsync(() async {
       await tester.pumpWidget(
         MyApp(
           store: store,
           usageSource: source,
-          clock: () => date ?? DateTime(2026, 1, 1),
+          clock: effectiveClock,
+          deviceOffset: deviceOffset,
           onRefreshStarted: (future) => refreshDone = future,
         ),
       );
@@ -72,8 +87,6 @@ void main() {
     await settle(tester);
   }
 
-  String key(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
   Future<void> add(DateTime date, int seconds) => store.upsertMeasuredDay(
     'platform',
     UsageDay(
@@ -175,6 +188,54 @@ void main() {
     });
   }
 
+  testWidgets(
+    'yesterday is partial until a measured refresh after reporting midnight',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+
+      // Reporting midnight is 17:00 UTC; the device offset may change afterwards.
+      var now = DateTime.utc(2026, 3, 1, 5);
+      var offset = const Duration(hours: 7);
+      final source = FakeSource(UsageStatus.measured, 720)
+        ..measuredDateKey = '2026-03-01';
+      Future<void> resume() async {
+        await tester.runAsync(() async {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await refreshDone;
+        });
+        await tester.pump();
+      }
+
+      await show(tester, source, clock: () => now, deviceOffset: () => offset);
+      now = DateTime.utc(2026, 3, 1, 17, 1);
+      offset = Duration.zero;
+      source.status = UsageStatus.pending;
+      source.seconds = null;
+      await resume();
+      await tester.tap(find.text('Xem biểu đồ'));
+      await tester.pumpAndSettle();
+      expect(find.text('12 phút · bản ghi một phần'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('1/3/2026: 12 phút · bản ghi một phần'),
+        findsOneWidget,
+      );
+      expect(find.text('chưa có dữ liệu'), findsWidgets);
+
+      source.status = UsageStatus.measured;
+      source.seconds = 780;
+      await resume();
+      expect(find.text('13 phút'), findsOneWidget);
+      expect(find.bySemanticsLabel('1/3/2026: 13 phút'), findsOneWidget);
+      expect(find.textContaining('bản ghi một phần'), findsNothing);
+      semantics.dispose();
+    },
+  );
+
   testWidgets('January first labels both totals elapsed', (tester) async {
     await show(tester, FakeSource(UsageStatus.measured, 720));
     expect(find.text('Tháng này (tính đến hôm nay): 12 phút'), findsOneWidget);
@@ -226,14 +287,14 @@ void main() {
     (tester) async {
       final source = FakeSource(UsageStatus.measured, 720);
       await show(tester, source);
-      expect(source.calls, 1);
+      expect(source.calls, 2);
       await tester.tap(find.text('Xem biểu đồ'));
       await tester.pumpAndSettle();
       expect(find.text('Chi tiết'), findsOneWidget);
       expect(find.textContaining('12 phút (thiếu 6 ngày)'), findsOneWidget);
       await tester.tap(find.text('Hôm nay').last);
       await tester.pumpAndSettle();
-      expect(source.calls, 1);
+      expect(source.calls, 2);
       source.status = UsageStatus.pending;
       source.seconds = null;
       await tester.runAsync(() async {
@@ -243,7 +304,7 @@ void main() {
         await refreshDone;
       });
       await settle(tester);
-      expect(source.calls, 2);
+      expect(source.calls, 4);
       expect(find.text('Số đo hôm nay chưa sẵn sàng.'), findsOneWidget);
       expect(find.text('12 phút'), findsNothing);
       expect(find.textContaining('12 phút'), findsNothing);

@@ -22,14 +22,20 @@ class DayWindow {
 }
 
 class UsageDay {
-  UsageDay({required this.localDateKey, required this.status, this.seconds}) {
+  UsageDay({
+    required this.localDateKey,
+    required this.status,
+    this.seconds,
+    this.observedAt,
+  }) {
     if (status == UsageStatus.measured
         ? seconds == null || seconds! < 0
-        : seconds != null) {
+        : seconds != null || observedAt != null) {
       throw ArgumentError('Only measured days have non-negative seconds');
     }
   }
   final String localDateKey;
   final UsageStatus status;
   final int? seconds;
+  final DateTime? observedAt;
 }

@@ -63,6 +63,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   String? _year;
   List<UsageDay> _journalDays = [];
   DateTime? _journalAnchor;
+  Duration _reportingOffset = Duration.zero;
   int _request = 0;
 
   @override
@@ -128,15 +129,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final start = DateTime.utc(now.year, now.month, now.day);
       final end = DateTime.utc(now.year, now.month, now.day + 1);
       key = _key(start);
+      final yesterday = DateTime.utc(now.year, now.month, now.day - 1);
+      Future<UsageDay> measure(DateTime from, DateTime until) =>
+          coordinator!.refresh(
+            DayWindow(
+              localDateKey: _key(from),
+              startUtc: from.subtract(offset),
+              endUtc: until.subtract(offset),
+            ),
+            observedAt: instant,
+          );
       final usage = coordinator == null
           ? UsageDay(localDateKey: key, status: UsageStatus.unavailable)
-          : await coordinator.refresh(
-              DayWindow(
-                localDateKey: key,
-                startUtc: start.subtract(offset),
-                endUtc: end.subtract(offset),
-              ),
-            );
+          : (await Future.wait([
+              measure(yesterday, start),
+              measure(start, end),
+            ])).last;
       Future<String> total(DateTime first) async {
         final days = coordinator == null
             ? <UsageDay>[]
@@ -188,6 +196,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           _year = year;
           _journalDays = journalDays;
           _journalAnchor = now;
+          _reportingOffset = offset;
         });
       }
     } catch (_) {
@@ -258,6 +267,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               ? JournalScreen(
                   anchor: _journalAnchor ?? DateTime.now(),
                   days: _journalDays,
+                  reportingOffset: _reportingOffset,
                 )
               : _tab == 2
               ? AlbumScreen(album: _album, hasError: _albumError)

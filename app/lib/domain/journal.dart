@@ -8,12 +8,14 @@ class JournalBucket {
     required this.seconds,
     required this.missingDays,
     required this.measuredDays,
+    required this.hasPartialDay,
     required this.isMonth,
   });
   final DateTime start;
   final int? seconds;
   final int missingDays;
   final int measuredDays;
+  final bool hasPartialDay;
   final bool isMonth;
 
   String get fullLabel => isMonth
@@ -27,12 +29,13 @@ class Journal {
   static List<JournalBucket> build(
     JournalPeriod period,
     DateTime anchor,
-    List<UsageDay> days,
-  ) {
+    List<UsageDay> days, {
+    Duration reportingOffset = Duration.zero,
+  }) {
     final today = DateTime.utc(anchor.year, anchor.month, anchor.day);
     final measured = {
       for (final day in days)
-        if (day.status == UsageStatus.measured) day.localDateKey: day.seconds!,
+        if (day.status == UsageStatus.measured) day.localDateKey: day,
     };
     String key(DateTime date) =>
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
@@ -57,17 +60,27 @@ class Journal {
       var missing = 0;
       var sum = 0;
       var measuredDays = 0;
+      var hasPartialDay = false;
       for (
         var date = start;
         date.isBefore(end) && !date.isAfter(today);
         date = DateTime.utc(date.year, date.month, date.day + 1)
       ) {
-        final value = measured[key(date)];
-        if (value == null) {
+        final day = measured[key(date)];
+        if (day == null) {
           missing++;
         } else {
           measuredDays++;
-          sum += value;
+          sum += day.seconds!;
+          final dayEndUtc = DateTime.utc(
+            date.year,
+            date.month,
+            date.day + 1,
+          ).subtract(reportingOffset);
+          if (date.isBefore(today) &&
+              (day.observedAt == null || day.observedAt!.isBefore(dayEndUtc))) {
+            hasPartialDay = true;
+          }
         }
       }
       return JournalBucket(
@@ -75,6 +88,7 @@ class Journal {
         seconds: measuredDays > 0 ? sum : null,
         missingDays: missing,
         measuredDays: measuredDays,
+        hasPartialDay: hasPartialDay,
         isMonth: period == JournalPeriod.year,
       );
     });

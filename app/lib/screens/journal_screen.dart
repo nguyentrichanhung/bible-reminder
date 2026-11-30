@@ -4,9 +4,15 @@ import '../domain/journal.dart';
 import '../domain/usage.dart';
 
 class JournalScreen extends StatefulWidget {
-  const JournalScreen({super.key, required this.anchor, required this.days});
+  const JournalScreen({
+    super.key,
+    required this.anchor,
+    required this.days,
+    this.reportingOffset = Duration.zero,
+  });
   final DateTime anchor;
   final List<UsageDay> days;
+  final Duration reportingOffset;
 
   @override
   State<JournalScreen> createState() => _JournalScreenState();
@@ -19,7 +25,7 @@ class _JournalScreenState extends State<JournalScreen> {
       seconds == null ? 'chưa có dữ liệu' : '${seconds ~/ 60} phút';
 
   String bucketValue(JournalBucket bucket) =>
-      '${value(bucket.seconds)}${bucket.measuredDays > 0 && bucket.missingDays > 0 ? ' · thiếu ${bucket.missingDays} ngày' : ''}';
+      '${value(bucket.seconds)}${bucket.hasPartialDay ? ' · bản ghi một phần' : ''}${bucket.measuredDays > 0 && bucket.missingDays > 0 ? ' · thiếu ${bucket.missingDays} ngày' : ''}';
 
   String statusMessage(UsageDay day) {
     final date = DateTime.parse(day.localDateKey);
@@ -40,7 +46,12 @@ class _JournalScreenState extends State<JournalScreen> {
         child: Text('Số liệu chỉ có trong báo cáo Apple Screen Time.'),
       );
     }
-    final buckets = Journal.build(period, widget.anchor, widget.days);
+    final buckets = Journal.build(
+      period,
+      widget.anchor,
+      widget.days,
+      reportingOffset: widget.reportingOffset,
+    );
     final measured = buckets.where((bucket) => bucket.seconds != null);
     final total = measured.isEmpty
         ? null
