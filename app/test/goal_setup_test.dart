@@ -30,7 +30,12 @@ void main() {
     for (final label in ['Hôm nay', 'Nhật ký', 'Bộ tranh', 'Trang chung']) {
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
-      expect(find.text('$label — sắp ra mắt'), findsOneWidget);
+      expect(
+        find.text(
+          label == 'Hôm nay' ? 'Mục tiêu: 25 phút' : '$label — sắp ra mắt',
+        ),
+        findsOneWidget,
+      );
     }
   });
 
@@ -96,7 +101,7 @@ void main() {
     final store = InMemoryGoalStore(initialGoal: Goal.parse('30'));
     await tester.pumpWidget(MyApp(store: store));
     await tester.pumpAndSettle();
-    expect(find.text('Hôm nay — sắp ra mắt'), findsOneWidget);
+    expect(find.text('Mục tiêu: 30 phút'), findsOneWidget);
     expect(find.text('Tiếp tục'), findsNothing);
     await tester.tap(find.text('Sửa mục tiêu'));
     await tester.pumpAndSettle();
@@ -105,6 +110,6 @@ void main() {
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
     expect((await store.load())?.minutes, 30);
-    expect(find.text('Hôm nay — sắp ra mắt'), findsOneWidget);
+    expect(find.text('Mục tiêu: 30 phút'), findsOneWidget);
   });
 }

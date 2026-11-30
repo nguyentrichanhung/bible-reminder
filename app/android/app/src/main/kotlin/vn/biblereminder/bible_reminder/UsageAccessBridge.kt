@@ -4,6 +4,8 @@ import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.os.Build
 import android.os.Process
 import io.flutter.plugin.common.MethodCall
@@ -14,6 +16,15 @@ import java.util.Locale
 
 class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "openUsageAccessSettings") {
+            try {
+                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                result.success(null)
+            } catch (_: RuntimeException) {
+                result.error("settings_unavailable", "Cannot open usage access settings", null)
+            }
+            return
+        }
         if (call.method != "readSelectedAppDay") { result.notImplemented(); return }
         val selected = call.argument<String>("package")
         val start = call.argument<Number>("startUtcMs")?.toLong()
