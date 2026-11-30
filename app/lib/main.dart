@@ -1,11 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'data/goal_store.dart';
+import 'data/local_store.dart';
 import 'domain/goal.dart';
 import 'screens/goal_setup_screen.dart';
 import 'ui/editorial_theme.dart';
 
-void main() => runApp(MyApp(store: InMemoryGoalStore()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = await LocalStore.open();
+  runApp(MyApp(store: store));
+}
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key, required this.store});
