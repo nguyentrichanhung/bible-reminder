@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/usage.dart';
 import 'android_usage_source.dart';
+import 'ios_usage_source.dart';
 import 'usage_source.dart';
 
 UsageSource createUsageSource({
@@ -11,10 +12,12 @@ UsageSource createUsageSource({
   if (platform == TargetPlatform.android) {
     return AndroidUsageSource(readerPackage: readerPackage);
   }
+  if (platform == TargetPlatform.iOS) {
+    return IOSUsageSource();
+  }
   return _UnavailableUsageSource();
 }
 
-// Task 8 replaces the iOS placeholder with the Screen Time source and report view.
 class _UnavailableUsageSource implements UsageSource {
   @override
   bool get countsAsMeasurement => false;
