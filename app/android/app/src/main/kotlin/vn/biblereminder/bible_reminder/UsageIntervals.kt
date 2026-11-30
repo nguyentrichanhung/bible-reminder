@@ -1,5 +1,7 @@
 package vn.biblereminder.bible_reminder
 
+import kotlin.math.abs
+
 data class UsageEvent(val time: Long, val packageName: String, val activity: String, val resumed: Boolean)
 data class UsageResult(val status: String, val seconds: Long? = null)
 
@@ -31,8 +33,8 @@ fun computeUsageDay(events: List<UsageEvent>, selected: String, start: Long, end
         coveredUntil = maxOf(coveredUntil, right)
     }
     total = total.coerceAtMost(end - start)
-    // Stats exceeding event coverage by over 60 seconds indicate incomplete event history.
-    if (statsMillis == null || statsMillis < 0 || statsMillis - total > 60000 || (total == 0L && statsMillis > 0)) {
+    // A large disagreement in either direction makes the event estimate unreliable.
+    if (statsMillis == null || statsMillis < 0 || abs(statsMillis - total) > 60000 || (total == 0L && statsMillis > 0)) {
         return UsageResult("pending")
     }
     return UsageResult("measured", total / 1000)

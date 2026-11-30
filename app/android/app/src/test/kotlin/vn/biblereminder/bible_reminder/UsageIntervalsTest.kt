@@ -13,7 +13,10 @@ class UsageIntervalsTest {
         assertEquals(UsageResult("measured", 30), measure(listOf(event(10), event(20, resumed = false), event(30), event(50, resumed = false), event(60, "other"), event(190, "other", resumed = false)), 30))
     }
     @Test fun completeSessionSpanningEntireWindow() {
-        assertEquals(UsageResult("measured", 100), measure(listOf(event(5), event(120, resumed = false)), 100, 10, 110))
+        assertEquals(UsageResult("measured", 3600), measure(listOf(event(5), event(3620, resumed = false)), 3590, 10, 3610))
+    }
+    @Test fun lonePauseCannotOvercountWhenStatsDisagree() {
+        assertEquals(UsageResult("pending"), measure(listOf(event(3500, resumed = false)), 30, 0, 3600))
     }
     @Test fun duplicatePauseAndOverlapDoNotDoubleCount() {
         assertEquals(UsageResult("measured", 30), measure(listOf(event(10), event(10), event(15, activity = "B"), event(30, resumed = false), event(30, resumed = false), event(40, activity = "B", resumed = false)), 30))
