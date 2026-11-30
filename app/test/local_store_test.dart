@@ -112,6 +112,32 @@ void main() {
     await store.unlockPieces({'one'});
     expect(await store.readUnlockedPieces(), {'one', 'two'});
   });
+  test('album counts only measured days and keeps unlocks after correction and reopening', () async {
+    for (final status in UsageStatus.values.where(
+      (s) => s != UsageStatus.measured,
+    )) {
+      await store.upsertMeasuredDay(
+        'a',
+        UsageDay(localDateKey: '2026-01-01', status: status),
+      );
+    }
+    expect((await store.readAlbum('a')).unlockedPieceIds, isEmpty);
+    await store.upsertMeasuredDay('b', measured('2026-01-01', 899));
+    expect((await store.readAlbum('a')).unlockedPieceIds, isEmpty);
+    await store.upsertMeasuredDay('a', measured('2026-01-01', 450));
+    await store.upsertMeasuredDay('a', measured('2026-01-02', 450));
+    expect((await store.readAlbum('a')).pictures.first.revealedCount, 1);
+    await store.save(Goal.parse('30')!);
+    expect((await store.readAlbum('a')).pictures.first.revealedCount, 1);
+    await store.upsertMeasuredDay('a', measured('2026-01-02', 0));
+    await store.close();
+    store = await LocalStore.open(
+      databaseFactory: databaseFactoryFfi,
+      path: '${directory.path}/test.db',
+    );
+    expect(await store.readUnlockedPieces(), contains('seed-1'));
+    expect((await store.readAlbum('a')).pictures.first.revealedCount, 1);
+  });
   test('usage validation', () {
     for (final status in UsageStatus.values.where(
       (s) => s != UsageStatus.measured,

@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../domain/album.dart';
 import '../domain/goal.dart';
 import '../domain/usage.dart';
 import 'goal_store.dart';
@@ -60,7 +61,28 @@ class LocalStore implements GoalStore {
         'local_date_key': day.localDateKey,
         'seconds': day.seconds,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await _evaluateAlbum(txn, sourceKey);
     });
+  }
+
+  Future<Album> readAlbum(String sourceKey) =>
+      _db.transaction((txn) => _evaluateAlbum(txn, sourceKey));
+
+  Future<Album> _evaluateAlbum(Transaction txn, String sourceKey) async {
+    final rows = await txn.rawQuery(
+      'SELECT COALESCE(SUM(seconds), 0) AS total FROM usage_days WHERE source_key = ?',
+      [sourceKey],
+    );
+    final existing = (await txn.query('unlocked_pieces'))
+        .map((row) => row['piece_id'] as String)
+        .toSet();
+    final album = Album.evaluate(rows.single['total'] as int, existing);
+    for (final id in album.unlockedPieceIds.difference(existing)) {
+      await txn.insert('unlocked_pieces', {
+        'piece_id': id,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    return album;
   }
 
   Future<List<UsageDay>> readDays(

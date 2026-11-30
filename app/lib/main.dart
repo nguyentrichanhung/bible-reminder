@@ -7,8 +7,10 @@ import 'data/local_store.dart';
 import 'data/refresh_coordinator.dart';
 import 'data/usage_source.dart';
 import 'data/usage_source_factory.dart';
+import 'domain/album.dart';
 import 'domain/usage.dart';
 import 'domain/goal.dart';
+import 'screens/album_screen.dart';
 import 'screens/goal_setup_screen.dart';
 import 'screens/journal_screen.dart';
 import 'screens/today_screen.dart';
@@ -52,6 +54,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   int _tab = 0;
   RefreshCoordinator? _coordinator;
   UsageDay? _usage;
+  Album? _album;
   String? _month;
   String? _year;
   List<UsageDay> _journalDays = [];
@@ -149,6 +152,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         return '$value${missing > 0 ? ' (thiếu $missing ngày)' : ''}';
       }
 
+      final album = coordinator == null
+          ? Album.evaluate(0, {})
+          : await coordinator.store.readAlbum(coordinator.sourceKey);
       final month = await total(DateTime(now.year, now.month));
       final year = await total(DateTime(now.year));
       final weekStart = DateTime(now.year, now.month, now.day - 6);
@@ -165,6 +171,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       if (mounted && request == _request) {
         setState(() {
           _usage = usage;
+          _album = album;
           _month = month;
           _year = year;
           _journalDays = journalDays;
@@ -238,6 +245,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   anchor: _journalAnchor ?? DateTime.now(),
                   days: _journalDays,
                 )
+              : _tab == 2
+              ? AlbumScreen(album: _album)
               : Center(child: Text('${labels[_tab]} — sắp ra mắt')),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,

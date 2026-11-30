@@ -36,6 +36,8 @@ void main() {
               ? 'Mục tiêu: 25 phút'
               : label == 'Nhật ký'
               ? 'Chi tiết'
+              : label == 'Bộ tranh'
+              ? 'Hạt giống'
               : '$label — sắp ra mắt',
         ),
         findsOneWidget,
