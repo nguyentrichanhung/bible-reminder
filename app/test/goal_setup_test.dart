@@ -82,9 +82,14 @@ void main() {
     }
   });
 
-  testWidgets('stepper stops at boundaries', (tester) async {
+  testWidgets('stepper announces the action and stops at boundaries', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
     await tester.pumpWidget(MyApp(store: InMemoryGoalStore()));
     await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Giảm một phút'), findsOneWidget);
+    expect(find.bySemanticsLabel('Tăng một phút'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '1');
     await tester.tap(find.text('−'));
     await tester.pump();
@@ -99,6 +104,7 @@ void main() {
     await tester.tap(find.text('−'));
     await tester.pump();
     expect(find.text('179'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('existing goal skips setup; cancelling edit preserves it', (

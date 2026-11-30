@@ -3,9 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/album.dart';
 
 class AlbumScreen extends StatelessWidget {
-  const AlbumScreen({super.key, required this.album, this.hasError = false});
+  const AlbumScreen({
+    super.key,
+    required this.album,
+    this.hasError = false,
+    this.appleReportOnly = false,
+  });
   final Album? album;
   final bool hasError;
+  final bool appleReportOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -17,7 +23,9 @@ class AlbumScreen extends StatelessWidget {
       children: [
         Text('Đã hoàn tất ${state.completedCount}/3 tranh'),
         Text(
-          state.nextThresholdMinutes == null
+          appleReportOnly
+              ? 'Bộ tranh không thể tích lũy phút trên iPhone vì số liệu chỉ có trong báo cáo Apple Screen Time.'
+              : state.nextThresholdMinutes == null
               ? 'Đã mở tất cả các mảnh.'
               : 'Mốc tiếp theo: ${state.nextThresholdMinutes} phút',
         ),

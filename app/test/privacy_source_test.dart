@@ -21,7 +21,7 @@ void main() {
     }
   });
 
-  test('lib has no HTTP networking', () {
+  test('lib Dart source has no matches for common HTTP imports and calls', () {
     final violations = <String>[];
     for (final file in Directory(
       'lib',

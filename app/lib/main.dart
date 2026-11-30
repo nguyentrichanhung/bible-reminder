@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import 'data/android_usage_source.dart';
 import 'data/goal_store.dart';
+import 'data/ios_usage_source.dart';
 import 'data/local_store.dart';
 import 'data/refresh_coordinator.dart';
 import 'data/usage_source.dart';
@@ -295,7 +296,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   reportingOffset: _reportingOffset,
                 )
               : _tab == 2
-              ? AlbumScreen(album: _album, hasError: _albumError)
+              ? AlbumScreen(
+                  album: _album,
+                  hasError: _albumError,
+                  appleReportOnly:
+                      _coordinator?.source is IOSUsageSource ||
+                      _usage?.status == UsageStatus.reportOnly,
+                )
               : const CommunityScreen(),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,

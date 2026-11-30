@@ -90,7 +90,7 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
                 children: [
                   OutlinedButton(
                     onPressed: _saving ? null : () => _step(-1),
-                    child: const Text('−'),
+                    child: const Text('−', semanticsLabel: 'Giảm một phút'),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -118,7 +118,7 @@ class _GoalSetupScreenState extends State<GoalSetupScreen> {
                   const SizedBox(width: 8),
                   OutlinedButton(
                     onPressed: _saving ? null : () => _step(1),
-                    child: const Text('+'),
+                    child: const Text('+', semanticsLabel: 'Tăng một phút'),
                   ),
                 ],
               ),

@@ -116,6 +116,13 @@ void main() {
         await tester.tap(find.text('Bộ tranh'));
         await tester.pumpAndSettle();
         expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
+        expect(
+          find.text(
+            'Bộ tranh không thể tích lũy phút trên iPhone vì số liệu chỉ có trong báo cáo Apple Screen Time.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Mốc tiếp theo:'), findsNothing);
         expect(find.text('0 phút'), findsNothing);
         expect(await tester.runAsync(store.readUnlockedPieces), isEmpty);
         expect(

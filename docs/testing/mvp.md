@@ -16,6 +16,10 @@ Host: Linux, Flutter 3.50.1 stable; Android emulator `sdk_gphone64_x86_64`, Andr
 
 The app cannot ship until users can confirm which reading app is measured, and measurement must stay off until that confirmation and Usage Access have both been granted.
 
+The album artwork and thresholds are development placeholders, not release assets or final values. Lock-screen behaviour and revocation through Settings remain unverified; the emulator walkthrough used `appops` for revocation.
+
+On first use after the reporting update, the app captures a fixed UTC offset. It does not follow travel or daylight saving time. Historical rows are never rebucketed, but a fresh measurement for the same date can replace its snapshot.
+
 ## Android emulator observations
 
 Built with `cd app && flutter build apk --debug --dart-define=READER_PACKAGE=vn.biblereminder.testreader`; installed that APK and `tools/test_reader/app/build/outputs/apk/debug/app-debug.apk` with `adb install -r`. Used `adb shell pm clear vn.biblereminder.bible_reminder` followed by `adb shell am start -n vn.biblereminder.bible_reminder/.MainActivity`. First launch showed [goal setup](screenshots/goal-setup.png); accepted 10 minutes. Increased the value in edit and canceled, then force-stopped and relaunched: goal remained 10. All four tabs opened.
