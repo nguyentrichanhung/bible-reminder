@@ -20,7 +20,7 @@ class LocalStore implements GoalStore {
       dbPath,
       options: OpenDatabaseOptions(
         version: 3,
-        onDowngrade: (_, __, ___) =>
+        onDowngrade: (_, _, _) =>
             throw StateError('Unsupported database version'),
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) await _createReportingOffset(db);
