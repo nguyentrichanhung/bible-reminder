@@ -18,8 +18,28 @@ class _JournalScreenState extends State<JournalScreen> {
   String value(int? seconds) =>
       seconds == null ? 'chưa có dữ liệu' : '${seconds ~/ 60} phút';
 
+  String bucketValue(JournalBucket bucket) =>
+      '${value(bucket.seconds)}${bucket.measuredDays > 0 && bucket.missingDays > 0 ? ' · thiếu ${bucket.missingDays} ngày' : ''}';
+
+  String statusMessage(UsageDay day) {
+    final date = DateTime.parse(day.localDateKey);
+    final message = switch (day.status) {
+      UsageStatus.pending => 'Số đo chưa sẵn sàng.',
+      UsageStatus.unavailable => 'Không thể đo.',
+      UsageStatus.permissionMissing => 'Cần quyền truy cập sử dụng.',
+      _ => '',
+    };
+    return '${date.day}/${date.month}/${date.year}: $message';
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.days.any((day) => day.status == UsageStatus.reportOnly)) {
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Text('Số liệu chỉ có trong báo cáo Apple Screen Time.'),
+      );
+    }
     final buckets = Journal.build(period, widget.anchor, widget.days);
     final measured = buckets.where((bucket) => bucket.seconds != null);
     final total = measured.isEmpty
@@ -55,6 +75,8 @@ class _JournalScreenState extends State<JournalScreen> {
               ],
             ),
             const SizedBox(height: 16),
+            for (final day in widget.days)
+              if (day.status != UsageStatus.measured) Text(statusMessage(day)),
             Text(
               'Tổng (tính đến hôm nay): ${value(total)} (thiếu $missing ngày)',
             ),
@@ -66,7 +88,7 @@ class _JournalScreenState extends State<JournalScreen> {
                 children: [
                   for (final bucket in buckets)
                     Semantics(
-                      label: '${bucket.fullLabel}: ${value(bucket.seconds)}',
+                      label: '${bucket.fullLabel}: ${bucketValue(bucket)}',
                       excludeSemantics: true,
                       child: SizedBox(
                         width: 80,
@@ -112,7 +134,7 @@ class _JournalScreenState extends State<JournalScreen> {
                     Expanded(child: Text(bucket.fullLabel)),
                     Expanded(
                       child: Text(
-                        value(bucket.seconds),
+                        bucketValue(bucket),
                         textAlign: TextAlign.end,
                       ),
                     ),

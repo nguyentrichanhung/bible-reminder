@@ -149,7 +149,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               _key(end),
             );
       journalDays.removeWhere((day) => day.localDateKey == key);
-      if (usage.status == UsageStatus.measured) journalDays.add(usage);
+      journalDays.add(usage);
       if (mounted && request == _request) {
         setState(() {
           _usage = usage;
@@ -162,6 +162,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       if (mounted && request == _request) {
         setState(() {
           _usage = UsageDay(localDateKey: key, status: UsageStatus.unavailable);
+          _journalDays = [_usage!];
         });
       }
     }

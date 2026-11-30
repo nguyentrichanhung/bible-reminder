@@ -21,7 +21,11 @@ void main() {
     expect(week.length, 7);
     expect(week.first.fullLabel, '23/2/2024');
     expect(week[4].seconds, 0);
+    expect(week[4].measuredDays, 1);
+    expect(week[4].missingDays, 0);
     expect(week[6].seconds, isNull);
+    expect(week[6].measuredDays, 0);
+    expect(week[6].missingDays, 1);
     for (final entry in <DateTime, int>{
       DateTime(2023, 2, 15): 28,
       DateTime(2024, 2, 15): 29,
@@ -36,8 +40,46 @@ void main() {
     final year = Journal.build(JournalPeriod.year, DateTime(2024, 2, 29), days);
     expect(year.length, 12);
     expect(year[1].seconds, 120);
+    expect(year[1].measuredDays, 2);
+    expect(year[1].missingDays, 27);
     expect(year[1].fullLabel, 'Tháng 2/2024');
     expect(year[2].seconds, isNull);
+  });
+
+  testWidgets('full month and partial month disclose completeness', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final january = [
+      for (var day = 1; day <= 31; day++)
+        measured('2024-01-${day.toString().padLeft(2, '0')}', 60),
+    ];
+    final buckets = Journal.build(JournalPeriod.year, DateTime(2024, 2, 29), [
+      ...january,
+      measured('2024-02-28', 120),
+    ]);
+    expect(buckets.first.measuredDays, 31);
+    expect(buckets.first.missingDays, 0);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: JournalScreen(
+            anchor: DateTime(2024, 2, 29),
+            days: [...january, measured('2024-02-28', 120)],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Năm'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Tháng 1/2024: 31 phút'), findsOneWidget);
+    expect(find.text('31 phút'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Tháng 2/2024: 2 phút · thiếu 28 ngày'),
+      findsOneWidget,
+    );
+    expect(find.text('2 phút · thiếu 28 ngày'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets(
@@ -90,7 +132,11 @@ void main() {
       expect(find.bySemanticsLabel('29/2/2024: 0 phút'), findsOneWidget);
       await tester.tap(find.text('Năm'));
       await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('Tháng 2/2024: 2 phút'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Tháng 2/2024: 2 phút · thiếu 27 ngày'),
+        findsOneWidget,
+      );
+      expect(find.text('2 phút · thiếu 27 ngày'), findsOneWidget);
       expect(tester.takeException(), isNull);
       semantics.dispose();
     },

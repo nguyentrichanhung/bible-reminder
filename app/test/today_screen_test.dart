@@ -147,6 +147,28 @@ void main() {
       }
     });
   }
+  for (final entry in [
+    (UsageStatus.reportOnly, 'Số liệu chỉ có trong báo cáo Apple Screen Time.'),
+    (UsageStatus.pending, '1/1/2026: Số đo chưa sẵn sàng.'),
+    (UsageStatus.unavailable, '1/1/2026: Không thể đo.'),
+    (UsageStatus.permissionMissing, '1/1/2026: Cần quyền truy cập sử dụng.'),
+  ]) {
+    testWidgets('journal preserves ${entry.$1} from shell', (tester) async {
+      await tester.runAsync(() => add(DateTime(2026, 1, 1), 720));
+      await show(tester, FakeSource(entry.$1));
+      await tester.tap(find.text('Xem biểu đồ'));
+      await tester.pumpAndSettle();
+      expect(find.text(entry.$2), findsOneWidget);
+      if (entry.$1 == UsageStatus.reportOnly) {
+        expect(find.textContaining('phút'), findsNothing);
+        expect(find.text('Chi tiết'), findsNothing);
+      } else {
+        expect(find.text('Chi tiết'), findsOneWidget);
+        expect(find.text('12 phút'), findsNothing);
+      }
+    });
+  }
+
   testWidgets('January first labels both totals elapsed', (tester) async {
     await show(tester, FakeSource(UsageStatus.measured, 720));
     expect(find.text('Tháng này (tính đến hôm nay): 12 phút'), findsOneWidget);

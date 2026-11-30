@@ -7,11 +7,13 @@ class JournalBucket {
     required this.start,
     required this.seconds,
     required this.missingDays,
+    required this.measuredDays,
     required this.isMonth,
   });
   final DateTime start;
   final int? seconds;
   final int missingDays;
+  final int measuredDays;
   final bool isMonth;
 
   String get fullLabel => isMonth
@@ -54,7 +56,7 @@ class Journal {
           : DateTime(start.year, start.month, start.day + 1);
       var missing = 0;
       var sum = 0;
-      var found = false;
+      var measuredDays = 0;
       for (
         var date = start;
         date.isBefore(end) && !date.isAfter(today);
@@ -64,14 +66,15 @@ class Journal {
         if (value == null) {
           missing++;
         } else {
-          found = true;
+          measuredDays++;
           sum += value;
         }
       }
       return JournalBucket(
         start: start,
-        seconds: found ? sum : null,
+        seconds: measuredDays > 0 ? sum : null,
         missingDays: missing,
+        measuredDays: measuredDays,
         isMonth: period == JournalPeriod.year,
       );
     });
