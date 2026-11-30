@@ -19,7 +19,10 @@ class LocalStore implements GoalStore {
     final db = await factory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        onUpgrade: (db, oldVersion, _) async {
+          if (oldVersion < 2) await _createReportingOffset(db);
+        },
         onCreate: (db, version) async {
           await db.execute(
             'CREATE TABLE goal (id INTEGER PRIMARY KEY CHECK (id = 1), minutes INTEGER NOT NULL)',
@@ -30,11 +33,27 @@ class LocalStore implements GoalStore {
           await db.execute(
             'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
           );
+          await _createReportingOffset(db);
         },
       ),
     );
     return LocalStore._(db);
   }
+
+  static Future<void> _createReportingOffset(Database db) => db.execute(
+    'CREATE TABLE reporting_offset (id INTEGER PRIMARY KEY CHECK (id = 1), seconds INTEGER NOT NULL)',
+  );
+
+  // Capture a fixed offset once: it does not follow travel or DST, and old rows are not rebucketed.
+  Future<Duration> reportingOffset(Duration deviceOffset) =>
+      _db.transaction((txn) async {
+        await txn.insert('reporting_offset', {
+          'id': 1,
+          'seconds': deviceOffset.inSeconds,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        final rows = await txn.query('reporting_offset');
+        return Duration(seconds: rows.single['seconds'] as int);
+      });
 
   Future<void> close() => _db.close();
   @override

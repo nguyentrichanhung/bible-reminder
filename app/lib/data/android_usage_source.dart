@@ -24,6 +24,7 @@ class AndroidUsageSource implements UsageSource {
         'readSelectedAppDay',
         {
           'package': readerPackage,
+          'date': day.localDateKey,
           'startUtcMs': day.startUtc.millisecondsSinceEpoch,
           'endUtcMs': day.endUtc.millisecondsSinceEpoch,
         },

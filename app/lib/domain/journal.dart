@@ -29,7 +29,7 @@ class Journal {
     DateTime anchor,
     List<UsageDay> days,
   ) {
-    final today = DateTime(anchor.year, anchor.month, anchor.day);
+    final today = DateTime.utc(anchor.year, anchor.month, anchor.day);
     final measured = {
       for (final day in days)
         if (day.status == UsageStatus.measured) day.localDateKey: day.seconds!,
@@ -38,29 +38,29 @@ class Journal {
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     final count = switch (period) {
       JournalPeriod.day => 7,
-      JournalPeriod.month => DateTime(anchor.year, anchor.month + 1, 0).day,
+      JournalPeriod.month => DateTime.utc(anchor.year, anchor.month + 1, 0).day,
       JournalPeriod.year => 12,
     };
     return List.generate(count, (index) {
       final start = switch (period) {
-        JournalPeriod.day => DateTime(
+        JournalPeriod.day => DateTime.utc(
           today.year,
           today.month,
           today.day - 6 + index,
         ),
-        JournalPeriod.month => DateTime(today.year, today.month, index + 1),
-        JournalPeriod.year => DateTime(today.year, index + 1),
+        JournalPeriod.month => DateTime.utc(today.year, today.month, index + 1),
+        JournalPeriod.year => DateTime.utc(today.year, index + 1),
       };
       final end = period == JournalPeriod.year
-          ? DateTime(start.year, start.month + 1)
-          : DateTime(start.year, start.month, start.day + 1);
+          ? DateTime.utc(start.year, start.month + 1)
+          : DateTime.utc(start.year, start.month, start.day + 1);
       var missing = 0;
       var sum = 0;
       var measuredDays = 0;
       for (
         var date = start;
         date.isBefore(end) && !date.isAfter(today);
-        date = DateTime(date.year, date.month, date.day + 1)
+        date = DateTime.utc(date.year, date.month, date.day + 1)
       ) {
         final value = measured[key(date)];
         if (value == null) {

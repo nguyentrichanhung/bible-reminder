@@ -37,11 +37,13 @@ class MyApp extends StatefulWidget {
     required this.store,
     this.usageSource,
     this.clock,
+    this.deviceOffset,
     this.onRefreshStarted,
   });
   final GoalStore store;
   final UsageSource? usageSource;
   final DateTime Function()? clock;
+  final Duration Function()? deviceOffset;
   final void Function(Future<void>)? onRefreshStarted;
 
   @override
@@ -105,27 +107,34 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   Future<void> _refresh() async {
     final request = ++_request;
-    final now = widget.clock?.call() ?? DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(now.year, now.month, now.day + 1);
-    final key = _key(start);
+    final instant = widget.clock?.call() ?? DateTime.now();
+    final deviceOffset =
+        widget.deviceOffset?.call() ?? instant.toLocal().timeZoneOffset;
+    var key = _key(instant.toUtc().add(deviceOffset));
     setState(() {
       _usage = null;
       _albumError = false;
       _month = null;
       _year = null;
       _journalDays = [];
-      _journalAnchor = now;
+      _journalAnchor = null;
     });
     final coordinator = _coordinator;
     try {
+      final offset = coordinator == null
+          ? deviceOffset
+          : await coordinator.store.reportingOffset(deviceOffset);
+      final now = instant.toUtc().add(offset);
+      final start = DateTime.utc(now.year, now.month, now.day);
+      final end = DateTime.utc(now.year, now.month, now.day + 1);
+      key = _key(start);
       final usage = coordinator == null
           ? UsageDay(localDateKey: key, status: UsageStatus.unavailable)
           : await coordinator.refresh(
               DayWindow(
                 localDateKey: key,
-                startUtc: start.toUtc(),
-                endUtc: end.toUtc(),
+                startUtc: start.subtract(offset),
+                endUtc: end.subtract(offset),
               ),
             );
       Future<String> total(DateTime first) async {
@@ -158,10 +167,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final album = coordinator == null
           ? Album.evaluate(0, {})
           : await coordinator.store.readAlbum(coordinator.sourceKey);
-      final month = await total(DateTime(now.year, now.month));
-      final year = await total(DateTime(now.year));
-      final weekStart = DateTime(now.year, now.month, now.day - 6);
-      final yearStart = DateTime(now.year);
+      final month = await total(DateTime.utc(now.year, now.month));
+      final yearStart = DateTime.utc(now.year);
+      final year = await total(yearStart);
+      final weekStart = DateTime.utc(now.year, now.month, now.day - 6);
       final journalDays = coordinator == null
           ? <UsageDay>[]
           : await coordinator.store.readDays(
@@ -178,6 +187,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           _month = month;
           _year = year;
           _journalDays = journalDays;
+          _journalAnchor = now;
         });
       }
     } catch (_) {

@@ -20,12 +20,13 @@ void main() {
     expect(value.status, UsageStatus.unavailable);
     expect(value.seconds, isNull);
   });
-  test('passes package and UTC window and maps a measured response', () async {
+  test('passes package, reporting date and UTC window and maps a measured response', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           expect(call.method, 'readSelectedAppDay');
           expect(call.arguments, {
             'package': 'reader',
+            'date': day.localDateKey,
             'startUtcMs': day.startUtc.millisecondsSinceEpoch,
             'endUtcMs': day.endUtc.millisecondsSinceEpoch,
           });

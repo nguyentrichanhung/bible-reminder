@@ -63,15 +63,18 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       late Future<void> refresh;
-      await tester.pumpWidget(
-        MyApp(
-          store: store,
-          usageSource: MeasuredSource(),
-          clock: () => DateTime(2026),
-          onRefreshStarted: (f) => refresh = f,
-        ),
-      );
-      await tester.runAsync(() => refresh);
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          MyApp(
+            store: store,
+            usageSource: MeasuredSource(),
+            clock: () => DateTime(2026),
+            onRefreshStarted: (f) => refresh = f,
+          ),
+        );
+        await refresh;
+        await store.load();
+      });
       await tester.pump();
       await tester.tap(find.text('Bộ tranh'));
       await tester.pumpAndSettle();
@@ -106,19 +109,19 @@ void main() {
           await dir.delete(recursive: true);
         });
         late Future<void> refresh;
-        await tester.pumpWidget(
-          MyApp(
-            store: store,
-            usageSource: MeasuredSource(
-              countsAsMeasurement: false,
-              seconds: 10800,
-              fail: fails,
-            ),
-            clock: () => DateTime(2026),
-            onRefreshStarted: (future) => refresh = future,
-          ),
-        );
         await tester.runAsync(() async {
+          await tester.pumpWidget(
+            MyApp(
+              store: store,
+              usageSource: MeasuredSource(
+                countsAsMeasurement: false,
+                seconds: 10800,
+                fail: fails,
+              ),
+              clock: () => DateTime(2026),
+              onRefreshStarted: (future) => refresh = future,
+            ),
+          );
           await refresh;
           await store.load();
         });

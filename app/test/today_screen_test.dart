@@ -49,7 +49,6 @@ void main() {
   late Future<void> refreshDone;
 
   Future<void> settle(WidgetTester tester) async {
-    await tester.runAsync(() => refreshDone);
     await tester.pump();
   }
 
@@ -58,14 +57,18 @@ void main() {
     FakeSource source, {
     DateTime? date,
   }) async {
-    await tester.pumpWidget(
-      MyApp(
-        store: store,
-        usageSource: source,
-        clock: () => date ?? DateTime(2026, 1, 1),
-        onRefreshStarted: (future) => refreshDone = future,
-      ),
-    );
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MyApp(
+          store: store,
+          usageSource: source,
+          clock: () => date ?? DateTime(2026, 1, 1),
+          onRefreshStarted: (future) => refreshDone = future,
+        ),
+      );
+      await refreshDone;
+      await store.load();
+    });
     await settle(tester);
   }
 
@@ -233,7 +236,12 @@ void main() {
       expect(source.calls, 1);
       source.status = UsageStatus.pending;
       source.seconds = null;
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.runAsync(() async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await refreshDone;
+      });
       await settle(tester);
       expect(source.calls, 2);
       expect(find.text('Số đo hôm nay chưa sẵn sàng.'), findsOneWidget);

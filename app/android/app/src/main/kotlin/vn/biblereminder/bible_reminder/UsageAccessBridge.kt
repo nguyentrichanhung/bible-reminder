@@ -10,9 +10,6 @@ import android.os.Build
 import android.os.Process
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -27,12 +24,12 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
         }
         if (call.method != "readSelectedAppDay") { result.notImplemented(); return }
         val selected = call.argument<String>("package")
+        val date = call.argument<String>("date")
         val start = call.argument<Number>("startUtcMs")?.toLong()
         val end = call.argument<Number>("endUtcMs")?.toLong()
-        if (selected.isNullOrBlank() || start == null || end == null || start >= end) {
-            result.error("invalid_arguments", "Invalid package or window", null); return
+        if (selected.isNullOrBlank() || date == null || !date.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) || start == null || end == null || start >= end) {
+            result.error("invalid_arguments", "Invalid package, reporting date or window", null); return
         }
-        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(start))
         fun reply(status: String, seconds: Long? = null) {
             val value = mutableMapOf<String, Any>("date" to date, "status" to status)
             if (seconds != null) value["seconds"] = seconds

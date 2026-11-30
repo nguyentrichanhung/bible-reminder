@@ -78,15 +78,18 @@ void main() {
                 platform: TargetPlatform.iOS,
                 readerPackage: 'reader',
               );
-        await tester.pumpWidget(
-          MyApp(
-            store: store,
-            usageSource: source,
-            clock: () => DateTime(2026),
-            onRefreshStarted: (f) => refresh = f,
-          ),
-        );
-        await tester.runAsync(() => refresh);
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            MyApp(
+              store: store,
+              usageSource: source,
+              clock: () => DateTime(2026),
+              onRefreshStarted: (f) => refresh = f,
+            ),
+          );
+          await refresh;
+          await store.load();
+        });
         await tester.pump();
         expect(
           find.text(
