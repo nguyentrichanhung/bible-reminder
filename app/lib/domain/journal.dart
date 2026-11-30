@@ -1,0 +1,79 @@
+import 'usage.dart';
+
+enum JournalPeriod { day, month, year }
+
+class JournalBucket {
+  const JournalBucket({
+    required this.start,
+    required this.seconds,
+    required this.missingDays,
+    required this.isMonth,
+  });
+  final DateTime start;
+  final int? seconds;
+  final int missingDays;
+  final bool isMonth;
+
+  String get fullLabel => isMonth
+      ? 'Tháng ${start.month}/${start.year}'
+      : '${start.day}/${start.month}/${start.year}';
+  String get axisLabel =>
+      isMonth ? '${start.month}' : '${start.day}/${start.month}';
+}
+
+class Journal {
+  static List<JournalBucket> build(
+    JournalPeriod period,
+    DateTime anchor,
+    List<UsageDay> days,
+  ) {
+    final today = DateTime(anchor.year, anchor.month, anchor.day);
+    final measured = {
+      for (final day in days)
+        if (day.status == UsageStatus.measured) day.localDateKey: day.seconds!,
+    };
+    String key(DateTime date) =>
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final count = switch (period) {
+      JournalPeriod.day => 7,
+      JournalPeriod.month => DateTime(anchor.year, anchor.month + 1, 0).day,
+      JournalPeriod.year => 12,
+    };
+    return List.generate(count, (index) {
+      final start = switch (period) {
+        JournalPeriod.day => DateTime(
+          today.year,
+          today.month,
+          today.day - 6 + index,
+        ),
+        JournalPeriod.month => DateTime(today.year, today.month, index + 1),
+        JournalPeriod.year => DateTime(today.year, index + 1),
+      };
+      final end = period == JournalPeriod.year
+          ? DateTime(start.year, start.month + 1)
+          : DateTime(start.year, start.month, start.day + 1);
+      var missing = 0;
+      var sum = 0;
+      var found = false;
+      for (
+        var date = start;
+        date.isBefore(end) && !date.isAfter(today);
+        date = DateTime(date.year, date.month, date.day + 1)
+      ) {
+        final value = measured[key(date)];
+        if (value == null) {
+          missing++;
+        } else {
+          found = true;
+          sum += value;
+        }
+      }
+      return JournalBucket(
+        start: start,
+        seconds: found ? sum : null,
+        missingDays: missing,
+        isMonth: period == JournalPeriod.year,
+      );
+    });
+  }
+}

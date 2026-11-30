@@ -201,7 +201,8 @@ void main() {
       expect(source.calls, 1);
       await tester.tap(find.text('Xem biểu đồ'));
       await tester.pumpAndSettle();
-      expect(find.text('Nhật ký — sắp ra mắt'), findsOneWidget);
+      expect(find.text('Chi tiết'), findsOneWidget);
+      expect(find.textContaining('12 phút (thiếu 6 ngày)'), findsOneWidget);
       await tester.tap(find.text('Hôm nay').last);
       await tester.pumpAndSettle();
       expect(source.calls, 1);

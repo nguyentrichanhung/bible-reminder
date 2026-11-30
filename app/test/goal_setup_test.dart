@@ -32,7 +32,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          label == 'Hôm nay' ? 'Mục tiêu: 25 phút' : '$label — sắp ra mắt',
+          label == 'Hôm nay'
+              ? 'Mục tiêu: 25 phút'
+              : label == 'Nhật ký'
+              ? 'Chi tiết'
+              : '$label — sắp ra mắt',
         ),
         findsOneWidget,
       );

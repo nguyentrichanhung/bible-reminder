@@ -10,6 +10,7 @@ import 'data/usage_source_factory.dart';
 import 'domain/usage.dart';
 import 'domain/goal.dart';
 import 'screens/goal_setup_screen.dart';
+import 'screens/journal_screen.dart';
 import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
 
@@ -46,6 +47,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   UsageDay? _usage;
   String? _month;
   String? _year;
+  List<UsageDay> _journalDays = [];
+  DateTime? _journalAnchor;
   int _request = 0;
 
   @override
@@ -93,6 +96,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       _usage = null;
       _month = null;
       _year = null;
+      _journalDays = [];
+      _journalAnchor = now;
     });
     final coordinator = _coordinator;
     try {
@@ -134,11 +139,23 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
       final month = await total(DateTime(now.year, now.month));
       final year = await total(DateTime(now.year));
+      final weekStart = DateTime(now.year, now.month, now.day - 6);
+      final yearStart = DateTime(now.year);
+      final journalDays = coordinator == null
+          ? <UsageDay>[]
+          : await coordinator.store.readDays(
+              coordinator.sourceKey,
+              _key(weekStart.isBefore(yearStart) ? weekStart : yearStart),
+              _key(end),
+            );
+      journalDays.removeWhere((day) => day.localDateKey == key);
+      if (usage.status == UsageStatus.measured) journalDays.add(usage);
       if (mounted && request == _request) {
         setState(() {
           _usage = usage;
           _month = month;
           _year = year;
+          _journalDays = journalDays;
         });
       }
     } catch (_) {
@@ -202,6 +219,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   year: _year,
                   onEdit: () => setState(() => _editing = true),
                   onJournal: () => setState(() => _tab = 1),
+                )
+              : _tab == 1
+              ? JournalScreen(
+                  anchor: _journalAnchor ?? DateTime.now(),
+                  days: _journalDays,
                 )
               : Center(child: Text('${labels[_tab]} — sắp ra mắt')),
           bottomNavigationBar: NavigationBar(
