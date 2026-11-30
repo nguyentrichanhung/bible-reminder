@@ -44,11 +44,11 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  late Future<void> refreshDone;
+
   Future<void> settle(WidgetTester tester) async {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 500)),
-    );
-    await tester.pumpAndSettle();
+    await tester.runAsync(() => refreshDone);
+    await tester.pump();
   }
 
   Future<void> show(
@@ -61,6 +61,7 @@ void main() {
         store: store,
         usageSource: source,
         clock: () => date ?? DateTime(2026, 1, 1),
+        onRefreshStarted: (future) => refreshDone = future,
       ),
     );
     await settle(tester);

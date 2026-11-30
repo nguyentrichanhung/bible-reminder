@@ -29,10 +29,17 @@ Future<void> main() async {
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, required this.store, this.usageSource, this.clock});
+  const MyApp({
+    super.key,
+    required this.store,
+    this.usageSource,
+    this.clock,
+    this.onRefreshStarted,
+  });
   final GoalStore store;
   final UsageSource? usageSource;
   final DateTime Function()? clock;
+  final void Function(Future<void>)? onRefreshStarted;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -69,7 +76,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       );
     }
     WidgetsBinding.instance.addObserver(this);
-    _refresh();
+    _startRefresh();
+  }
+
+  void _startRefresh() {
+    final refresh = _refresh();
+    widget.onRefreshStarted?.call(refresh);
   }
 
   @override
@@ -80,7 +92,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) _startRefresh();
   }
 
   String _key(DateTime date) =>
