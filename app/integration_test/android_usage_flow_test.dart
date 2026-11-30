@@ -28,6 +28,9 @@ void main() {
       // ignore: avoid_print
       print('LIVE_GRANTED ${granted.status.name} ${granted.seconds}');
       expect(granted.status, UsageStatus.measured);
+      final grantedRepeat = await source.readDay(day);
+      expect(grantedRepeat.status, granted.status);
+      expect(grantedRepeat.seconds, granted.seconds);
       // ignore: avoid_print
       print('READY_FOR_REVOKE');
       await Future<void>.delayed(const Duration(seconds: 15));
@@ -57,5 +60,6 @@ void main() {
       denied ? UsageStatus.permissionMissing : UsageStatus.measured,
     );
     expect(repeat.status, result.status);
+    expect(repeat.seconds, result.seconds);
   });
 }

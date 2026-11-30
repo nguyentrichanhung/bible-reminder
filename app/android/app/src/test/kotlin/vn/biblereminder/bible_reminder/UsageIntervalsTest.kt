@@ -5,21 +5,35 @@ import org.junit.Test
 
 class UsageIntervalsTest {
     private fun event(time: Long, pkg: String = "reader", activity: String = "A", resumed: Boolean = true) =
-        UsageEvent(time, pkg, activity, resumed)
+        UsageEvent(time * 1000, pkg, activity, resumed)
+    private fun measure(events: List<UsageEvent>, statsSeconds: Long?, start: Long = 0, end: Long = 200) =
+        computeUsageDay(events, "reader", start * 1000, end * 1000, statsSeconds?.times(1000))
 
-    @Test fun separatedSessions() {
-        assertEquals(30L, foregroundMillis(listOf(event(10), event(20, resumed = false), event(30), event(50, resumed = false)), "reader", 0, 100))
+    @Test fun separatedSessionsAndOtherPackage() {
+        assertEquals(UsageResult("measured", 30), measure(listOf(event(10), event(20, resumed = false), event(30), event(50, resumed = false), event(60, "other"), event(190, "other", resumed = false)), 30))
     }
-    @Test fun ignoresOtherPackages() {
-        assertEquals(10L, foregroundMillis(listOf(event(10), event(20, resumed = false), event(30, "other"), event(80, "other", resumed = false)), "reader", 0, 100))
+    @Test fun completeSessionSpanningEntireWindow() {
+        assertEquals(UsageResult("measured", 100), measure(listOf(event(5), event(120, resumed = false)), 100, 10, 110))
     }
-    @Test fun clipsWindow() {
-        assertEquals(20L, foregroundMillis(listOf(event(5), event(25, resumed = false), event(95), event(110, resumed = false)), "reader", 10, 100))
+    @Test fun duplicatePauseAndOverlapDoNotDoubleCount() {
+        assertEquals(UsageResult("measured", 30), measure(listOf(event(10), event(10), event(15, activity = "B"), event(30, resumed = false), event(30, resumed = false), event(40, activity = "B", resumed = false)), 30))
     }
-    @Test fun duplicatesAndOverlapsAreNotDoubleCounted() {
-        assertEquals(30L, foregroundMillis(listOf(event(10), event(10), event(15, activity = "B"), event(30, resumed = false), event(40, activity = "B", resumed = false), event(40, activity = "B", resumed = false)), "reader", 0, 100))
+    @Test fun partiallyRetainedHistoryIsPending() {
+        assertEquals(UsageResult("pending"), measure(listOf(event(10), event(20, resumed = false)), 71))
     }
-    @Test fun missingEdgesAreNotCounted() {
-        assertEquals(0L, foregroundMillis(listOf(event(10, resumed = false), event(20)), "reader", 0, 100))
+    @Test fun toleranceIsInclusive() {
+        assertEquals(UsageResult("measured", 10), measure(listOf(event(10), event(20, resumed = false)), 70))
+    }
+    @Test fun missingStatsCannotProveCoverage() {
+        assertEquals(UsageResult("pending"), measure(listOf(event(10), event(20, resumed = false)), null))
+        assertEquals(UsageResult("pending"), measure(emptyList(), null))
+        assertEquals(UsageResult("measured", 0), measure(emptyList(), 0))
+        assertEquals(UsageResult("pending"), measure(emptyList(), 1))
+    }
+    @Test fun unmatchedEdgesClipToWindow() {
+        assertEquals(UsageResult("measured", 30), measure(listOf(event(20, resumed = false), event(90)), 30, 10, 110))
+    }
+    @Test fun fullDaySessionIsClamped() {
+        assertEquals(UsageResult("measured", 100), measure(listOf(event(5), event(200, resumed = false)), 100, 10, 110))
     }
 }

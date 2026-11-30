@@ -36,6 +36,7 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
             val now = System.currentTimeMillis()
             if (start >= now) { reply("pending"); return }
             val manager = context.getSystemService(UsageStatsManager::class.java)
+            val effectiveEnd = minOf(end, now)
             val history = manager.queryEvents(maxOf(0, start - 86400000L), now + 1)
             val event = UsageEvents.Event()
             val events = mutableListOf<UsageEvent>()
@@ -48,16 +49,11 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
                     UsageEvents.Event.ACTIVITY_PAUSED -> events.add(UsageEvent(event.timeStamp, selected, event.className ?: "", false))
                 }
             }
-            if (events.none { it.time >= start && it.time < end }) { reply("pending"); return }
-            val active = mutableSetOf<String>()
-            for (entry in events.sortedBy { it.time }) {
-                if (entry.resumed) active.add(entry.activity)
-                else if (!active.remove(entry.activity) && entry.time >= start && entry.time < end) {
-                    reply("pending"); return
-                }
-            }
-            if (active.isNotEmpty()) { reply("pending"); return }
-            reply("measured", foregroundMillis(events, selected, start, end) / 1000)
+            val stats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, effectiveEnd)
+                ?.filter { it.packageName == selected }
+            val statsMillis = if (stats.isNullOrEmpty()) null else stats.sumOf { it.totalTimeInForeground }
+            val usage = computeUsageDay(events, selected, start, effectiveEnd, statsMillis)
+            reply(usage.status, usage.seconds)
         } catch (_: SecurityException) {
             reply("unavailable")
         } catch (_: RuntimeException) {
