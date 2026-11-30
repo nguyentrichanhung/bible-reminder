@@ -90,6 +90,33 @@ void main() {
     expect(replacement.observedAt, observedAt);
     expect(await store.readUnlockedPieces(), {'seed-1'});
   });
+  test(
+    'opening a newer database rejects it without changing its contents',
+    () async {
+      final path = '${directory.path}/newer.db';
+      final newer = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(version: 99),
+      );
+      await newer.execute('CREATE TABLE existing (value INTEGER NOT NULL)');
+      await newer.execute('INSERT INTO existing VALUES (42)');
+      await newer.close();
+
+      await expectLater(
+        LocalStore.open(databaseFactory: databaseFactoryFfi, path: path),
+        throwsStateError,
+      );
+      final original = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true),
+      );
+      addTearDown(original.close);
+      expect(await original.getVersion(), 99);
+      expect(await original.query('existing'), [
+        {'value': 42},
+      ]);
+    },
+  );
   test('goal survives reopening', () async {
     await store.save(Goal.parse('42')!);
     await store.close();

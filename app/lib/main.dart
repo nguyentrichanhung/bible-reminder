@@ -17,9 +17,34 @@ import 'screens/journal_screen.dart';
 import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
 
-Future<void> main() async {
+Future<void> main() => startApp(LocalStore.open);
+
+Future<void> startApp(Future<GoalStore> Function() openStore) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = await LocalStore.open();
+  final GoalStore store;
+  try {
+    store = await openStore();
+  } catch (_) {
+    runApp(
+      MaterialApp(
+        title: 'Bible Reminder',
+        theme: editorialTheme,
+        home: const Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Không thể mở dữ liệu. Dữ liệu hiện có không bị thay đổi.',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
   runApp(
     MyApp(
       store: store,
