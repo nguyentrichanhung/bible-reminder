@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bible_reminder/app/app_controller.dart';
@@ -83,10 +84,17 @@ class FailingStore implements LocalStore {
   final LocalStore _inner;
   bool failGoalSave = false;
   bool failSettingWrite = false;
+  int goalSaves = 0;
+
+  /// Holds the goal write open so a test can tap twice mid-save.
+  Completer<void>? goalGate;
 
   @override
   Future<void> saveGoal(Goal goal) async {
+    goalSaves++;
     if (failGoalSave) throw StateError('goal write failed');
+    final gate = goalGate;
+    if (gate != null) await gate.future;
     await _inner.saveGoal(goal);
   }
 
@@ -540,6 +548,40 @@ void main() {
     );
   });
 
+
+  testWidgets('a pending goal save ignores a second tap and advances once', (
+    tester,
+  ) async {
+    final controller = await pumpOnboarding(tester, wrapStore: FailingStore.new);
+    final store = controller.store as FailingStore;
+    store.goalGate = Completer<void>();
+
+    final cont = find.widgetWithText(FilledButton, S.cont);
+    await tester.tap(cont);
+    await tester.pump();
+    await tester.tap(cont);
+    await tester.pump();
+    expect(store.goalSaves, 1);
+
+    await tester.runAsync(() async {
+      store.goalGate!.complete();
+      // The write and the step change both need the real event loop.
+      for (
+        var waits = 0;
+        waits < 100 && find.text(S.readerTitle).evaluate().isEmpty;
+        waits++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(store.goalSaves, 1);
+    expect(find.text(S.readerTitle), findsOneWidget);
+    expect(find.text(S.goalTitle), findsNothing);
+    expect(find.text(S.accessBody), findsNothing);
+  });
   testWidgets('a failed reader save shows S.cantSave and stays on the reader step', (
     tester,
   ) async {

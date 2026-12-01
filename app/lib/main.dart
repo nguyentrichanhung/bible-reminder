@@ -66,6 +66,7 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   int _tab = 0;
   bool _editing = false;
+  bool _savingEdit = false;
 
   @override
   void initState() {
@@ -106,11 +107,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   /// A failed write keeps the goal picker up so Save can be tried again.
+  /// A second tap while the first write is in flight is dropped.
   Future<void> _saveEditedGoal(
     BuildContext context,
     AppController controller,
     Goal value,
   ) async {
+    if (_savingEdit) return;
+    _savingEdit = true;
     try {
       await controller.saveGoal(value);
     } catch (_) {
@@ -120,6 +124,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
       }
       return;
+    } finally {
+      _savingEdit = false;
     }
     if (mounted) setState(() => _editing = false);
   }

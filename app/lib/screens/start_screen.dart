@@ -38,6 +38,7 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   late int _minutes;
   ReaderApp? _reader;
   late int _reminderMinutes;
+  bool _saving = false;
 
   bool get _isAndroid => widget.controller.isAndroid;
 
@@ -82,27 +83,44 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
 
   void _goTo(int step) => setState(() => _step = step);
 
-  Future<void> _saveGoal(Goal goal) async {
-    try {
-      await widget.controller.saveGoal(goal);
-    } catch (_) {
-      return _reportCantSave();
-    }
-    if (!mounted) return;
-    _minutes = goal.minutes;
-    if (!_isAndroid) return _finish();
-    _goTo(_readerStep);
+  Future<void> _saveGoal(Goal goal) => _runOnce(
+    () => widget.controller.saveGoal(goal),
+    () {
+      _minutes = goal.minutes;
+      if (_isAndroid) {
+        _goTo(_readerStep);
+      } else {
+        _finish();
+      }
+    },
+  );
+
+  Future<void> _chooseReader() {
+    final reader = _reader;
+    if (reader == null) return Future<void>.value();
+    return _runOnce(
+      () => widget.controller.setReader(reader.package, reader.label),
+      () => _goTo(_accessStep),
+    );
   }
 
-  Future<void> _chooseReader() async {
-    final reader = _reader;
-    if (reader == null) return;
+  /// Runs one write at a time: taps arriving while it is in flight are dropped,
+  /// and a step the user has already left is not advanced again.
+  Future<void> _runOnce(Future<void> Function() write, VoidCallback next) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final step = _step;
+    var failed = false;
     try {
-      await widget.controller.setReader(reader.package, reader.label);
+      await write();
     } catch (_) {
-      return _reportCantSave();
+      failed = true;
+      _reportCantSave();
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    if (mounted) _goTo(_accessStep);
+    if (failed || !mounted || _step != step) return;
+    next();
   }
 
   /// A failed write keeps the step as it is so the button can be tapped again.
@@ -220,7 +238,7 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
         const Spacer(),
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: _reader == null ? null : _chooseReader,
+          onPressed: _reader == null || _saving ? null : _chooseReader,
           child: const Text(S.cont),
         ),
       ],
