@@ -16,22 +16,20 @@ class RefreshCoordinator {
   }) {
     final result = _tail.then((_) async {
       final usage = await source.readDay(day);
-      if (source.countsAsMeasurement && usage.status == UsageStatus.measured) {
-        final observed = UsageDay(
+      if (!source.countsAsMeasurement || usage.status != UsageStatus.measured) {
+        return usage;
+      }
+      return store.upsertMeasuredDay(
+        UsageDay(
           localDateKey: usage.localDateKey,
           status: usage.status,
           seconds: usage.seconds,
           observedAt: observedAt,
-        );
-        await store.upsertMeasuredDay(
-          observed,
-          goalMinutes: goalMinutes,
-          isToday: isToday,
-          now: observedAt,
-        );
-        return observed;
-      }
-      return usage;
+        ),
+        goalMinutes: goalMinutes,
+        isToday: isToday,
+        now: observedAt,
+      );
     });
     _tail = result.then<void>(
       (_) {},

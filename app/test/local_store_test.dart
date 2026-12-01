@@ -18,6 +18,15 @@ class FakeSource implements UsageSource {
   Future<UsageDay> readDay(DayWindow day) => calls[count++].future;
 }
 
+class StaticSource implements UsageSource {
+  StaticSource(this.day);
+  final UsageDay day;
+  @override
+  bool get countsAsMeasurement => true;
+  @override
+  Future<UsageDay> readDay(DayWindow window) async => day;
+}
+
 void main() {
   sqfliteFfiInit();
   late Directory directory;
@@ -207,11 +216,16 @@ void main() {
     await legacy.execute(
       'CREATE TABLE reporting_offset (id INTEGER PRIMARY KEY CHECK (id = 1), seconds INTEGER NOT NULL)',
     );
+    final smallerObserved = DateTime.utc(2026, 11, 28, 1);
+    final largerObserved = DateTime.utc(2026, 11, 28, 2);
     await legacy.execute(
-      "INSERT INTO usage_days VALUES ('pkg.a', '2026-11-28', 600, NULL)",
+      "INSERT INTO usage_days VALUES ('pkg.a', '2026-11-28', 600, ${smallerObserved.millisecondsSinceEpoch})",
     );
     await legacy.execute(
-      "INSERT INTO usage_days VALUES ('platform', '2026-11-28', 900, NULL)",
+      "INSERT INTO usage_days VALUES ('platform', '2026-11-28', 900, ${largerObserved.millisecondsSinceEpoch})",
+    );
+    await legacy.execute(
+      "INSERT INTO usage_days VALUES ('platform', '2026-11-29', 300, ${DateTime.utc(2026, 11, 29, 5).millisecondsSinceEpoch})",
     );
     await legacy.execute("INSERT INTO unlocked_pieces VALUES ('seed-1')");
     await legacy.execute('INSERT INTO goal VALUES (1, 20)');
@@ -221,13 +235,17 @@ void main() {
       databaseFactory: databaseFactoryFfi,
       path: path,
     );
-    final day = (await store.readDays('2026-11-01', '2026-12-31')).single;
-    expect(day.seconds, 900);
-    expect(day.goalMinutes, 20);
+    final days = await store.readDays('2026-11-01', '2026-12-01');
+    expect(days.map((day) => day.localDateKey), ['2026-11-28', '2026-11-29']);
+    expect(days.first.seconds, 900);
+    expect(days.first.observedAt, largerObserved);
+    expect(days.first.goalMinutes, 20);
+    expect(days.last.seconds, 300);
+    expect(days.last.goalMinutes, 20);
     expect((await store.readAlbum()).unlockedPieceIds, contains('seed-1'));
     expect(await store.readSetting(Setting.installDate), '2026-11-28');
     expect(await store.readSetting(Setting.onboardingDone), '0');
-    expect(await store.totalSeconds(), 900);
+    expect(await store.totalSeconds(), 1200);
   });
   test(
     'opening a newer database rejects it without changing its contents',
@@ -440,4 +458,72 @@ void main() {
     expect(row.seconds, 100);
     expect(row.observedAt, firstObserved);
   });
+  test(
+    'coordinator returns the merged stored day for a measured refresh',
+    () async {
+      final window = DayWindow(
+        localDateKey: '2026-11-30',
+        startUtc: DateTime.utc(2026, 11, 30),
+        endUtc: DateTime.utc(2026, 12, 1),
+      );
+      final storedAt = DateTime.utc(2026, 11, 30, 12);
+      await store.upsertMeasuredDay(
+        measured('2026-11-30', 1500),
+        goalMinutes: 20,
+        isToday: true,
+        now: storedAt,
+      );
+      final coordinator = RefreshCoordinator(
+        source: StaticSource(measured('2026-11-30', 300)),
+        store: store,
+      );
+      final refreshed = await coordinator.refresh(
+        window,
+        observedAt: DateTime.utc(2026, 12, 1, 1),
+        goalMinutes: 30,
+        isToday: false,
+      );
+      expect(refreshed.seconds, 1500);
+      expect(refreshed.observedAt, storedAt);
+      expect(refreshed.goalMinutes, 20);
+    },
+  );
+  test(
+    'coordinator keeps non-measured statuses without stored minutes',
+    () async {
+      final window = DayWindow(
+        localDateKey: '2026-11-30',
+        startUtc: DateTime.utc(2026, 11, 30),
+        endUtc: DateTime.utc(2026, 12, 1),
+      );
+      await store.upsertMeasuredDay(
+        measured('2026-11-30', 1500),
+        goalMinutes: 20,
+        isToday: true,
+        now: DateTime.utc(2026, 11, 30, 12),
+      );
+      for (final status in [
+        UsageStatus.pending,
+        UsageStatus.permissionMissing,
+        UsageStatus.unavailable,
+        UsageStatus.readerMissing,
+        UsageStatus.reportOnly,
+      ]) {
+        final coordinator = RefreshCoordinator(
+          source: StaticSource(
+            UsageDay(localDateKey: '2026-11-30', status: status),
+          ),
+          store: store,
+        );
+        final refreshed = await coordinator.refresh(
+          window,
+          observedAt: DateTime.utc(2026, 11, 30, 13),
+          goalMinutes: 20,
+          isToday: true,
+        );
+        expect(refreshed.status, status, reason: '$status');
+        expect(refreshed.seconds, isNull, reason: '$status');
+      }
+    },
+  );
 }

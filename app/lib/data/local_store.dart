@@ -166,14 +166,15 @@ class LocalStore implements GoalStore {
     }
   }
 
-  Future<void> upsertMeasuredDay(
+  // Returns the day as persisted; a non-measured day stores nothing and is returned unchanged.
+  Future<UsageDay> upsertMeasuredDay(
     UsageDay day, {
     required int goalMinutes,
     required bool isToday,
     required DateTime now,
   }) async {
-    if (day.status != UsageStatus.measured) return;
-    await _db.transaction((txn) async {
+    if (day.status != UsageStatus.measured) return day;
+    return _db.transaction((txn) async {
       final existing = await txn.query(
         'usage_days',
         where: 'local_date_key = ?',
@@ -183,17 +184,29 @@ class LocalStore implements GoalStore {
       final storedSeconds = stored?['seconds'] as int?;
       final takesNewValue =
           storedSeconds == null || day.seconds! >= storedSeconds;
+      final seconds = takesNewValue ? day.seconds! : storedSeconds;
+      final observedAt = takesNewValue
+          ? (day.observedAt ?? now).millisecondsSinceEpoch
+          : stored!['observed_at'] as int?;
+      final storedGoal = isToday
+          ? goalMinutes
+          : (stored?['goal_minutes'] as int?) ?? goalMinutes;
       await txn.insert('usage_days', {
         'local_date_key': day.localDateKey,
-        'seconds': takesNewValue ? day.seconds : storedSeconds,
-        'observed_at': takesNewValue
-            ? (day.observedAt ?? now).millisecondsSinceEpoch
-            : stored!['observed_at'],
-        'goal_minutes': isToday
-            ? goalMinutes
-            : (stored?['goal_minutes'] as int?) ?? goalMinutes,
+        'seconds': seconds,
+        'observed_at': observedAt,
+        'goal_minutes': storedGoal,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       await _evaluateAlbum(txn);
+      return UsageDay(
+        localDateKey: day.localDateKey,
+        status: UsageStatus.measured,
+        seconds: seconds,
+        observedAt: observedAt == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(observedAt, isUtc: true),
+        goalMinutes: storedGoal,
+      );
     });
   }
 
