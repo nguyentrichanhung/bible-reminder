@@ -73,6 +73,32 @@ void main() {
     }
   });
 
+  testWidgets('a themed FilledButton paints its label at weight 500', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: editorialTheme,
+        home: Scaffold(
+          body: Center(
+            child: FilledButton(onPressed: () {}, child: const Text('Continue')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final paragraph = tester.widget<RichText>(
+      find.descendant(
+        of: find.byType(FilledButton),
+        matching: find.byType(RichText),
+      ),
+    );
+    final style = paragraph.text.style!;
+    expect(style.fontWeight, FontWeight.w500);
+    expect(style.fontVariations, [const FontVariation('wght', 500)]);
+  });
+
   test('every TypeStyle drives the wght axis of its bundled family', () {
     final styles = {
       'title': TypeStyles.title,

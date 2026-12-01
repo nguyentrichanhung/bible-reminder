@@ -78,9 +78,13 @@ void main() {
       await tester.runAsync(() async {
         await tester.enterText(find.byType(TextField), '20');
         await tester.tap(find.text(S.cont));
-        // The save writes to a real store, so let its futures complete off the
-        // fake-async zone.
-        for (var waits = 0; waits < 100 && app.goal == null; waits++) {
+        // The save writes to a real store and the screen advances only after
+        // the write, so let both futures complete off the fake-async zone.
+        for (
+          var waits = 0;
+          waits < 100 && find.text(S.readerTitle).evaluate().isEmpty;
+          waits++
+        ) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
           await tester.pump();
         }

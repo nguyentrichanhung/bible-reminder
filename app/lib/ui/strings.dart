@@ -59,5 +59,6 @@ abstract final class S {
   // Errors and placeholders
   static const cantOpenData = "Can't open the data on this phone";
   static const cantOpenSettings = "Can't open Settings";
+  static const cantSave = "Couldn't save. Try again.";
   static const noPosts = 'No posts yet';
 }

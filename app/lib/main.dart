@@ -5,6 +5,7 @@ import 'app/app_controller.dart';
 import 'data/local_store.dart';
 import 'data/reminder_channel.dart';
 import 'data/usage_source_factory.dart';
+import 'domain/goal.dart';
 import 'screens/album_screen.dart';
 import 'screens/community_screen.dart';
 import 'screens/journal_screen.dart';
@@ -104,6 +105,25 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     );
   }
 
+  /// A failed write keeps the goal picker up so Save can be tried again.
+  Future<void> _saveEditedGoal(
+    BuildContext context,
+    AppController controller,
+    Goal value,
+  ) async {
+    try {
+      await controller.saveGoal(value);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
+      }
+      return;
+    }
+    if (mounted) setState(() => _editing = false);
+  }
+
   Widget _content(AppController controller) {
     final goal = controller.goal;
     if (goal == null || !controller.onboardingDone) {
@@ -112,16 +132,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (_editing) {
       return Scaffold(
         appBar: AppBar(title: const Text(S.dailyGoal)),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: GoalPicker(
-              initial: goal.minutes,
-              actionLabel: S.save,
-              onDone: (value) {
-                controller.saveGoal(value);
-                setState(() => _editing = false);
-              },
+        // The builder gives the error a context below the app's messenger.
+        body: Builder(
+          builder: (context) => SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: GoalPicker(
+                initial: goal.minutes,
+                actionLabel: S.save,
+                onDone: (value) => _saveEditedGoal(context, controller, value),
+              ),
             ),
           ),
         ),

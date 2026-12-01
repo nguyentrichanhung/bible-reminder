@@ -83,8 +83,13 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   void _goTo(int step) => setState(() => _step = step);
 
   Future<void> _saveGoal(Goal goal) async {
+    try {
+      await widget.controller.saveGoal(goal);
+    } catch (_) {
+      return _reportCantSave();
+    }
+    if (!mounted) return;
     _minutes = goal.minutes;
-    widget.controller.saveGoal(goal);
     if (!_isAndroid) return _finish();
     _goTo(_readerStep);
   }
@@ -92,8 +97,20 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   Future<void> _chooseReader() async {
     final reader = _reader;
     if (reader == null) return;
-    await widget.controller.setReader(reader.package, reader.label);
+    try {
+      await widget.controller.setReader(reader.package, reader.label);
+    } catch (_) {
+      return _reportCantSave();
+    }
     if (mounted) _goTo(_accessStep);
+  }
+
+  /// A failed write keeps the step as it is so the button can be tapped again.
+  void _reportCantSave() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
   }
 
   Future<void> _openUsageAccess() async {
@@ -149,18 +166,30 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _StepMarks(
-                count: _isAndroid ? 4 : 1,
-                current: _isAndroid ? _step : 0,
+          // The step scrolls as one: the action stays at the bottom while there
+          // is room and comes into view when the keyboard, a small screen or a
+          // large text setting takes the space away.
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _StepMarks(
+                        count: _isAndroid ? 4 : 1,
+                        current: _isAndroid ? _step : 0,
+                      ),
+                      const SizedBox(height: 24),
+                      Text(_title, style: _stepTitle),
+                      const SizedBox(height: 24),
+                      Expanded(child: _stepBody()),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 24),
-              Text(_title, style: _stepTitle),
-              const SizedBox(height: 24),
-              Expanded(child: _stepBody()),
-            ],
+            ),
           ),
         ),
       ),
@@ -183,13 +212,12 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
     _readerStep => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: ReaderPicker(
-            loadApps: widget.loadApps ?? listReaderApps,
-            selected: _reader?.package,
-            onDone: (app) => setState(() => _reader = app),
-          ),
+        ReaderPicker(
+          loadApps: widget.loadApps ?? listReaderApps,
+          selected: _reader?.package,
+          onDone: (app) => setState(() => _reader = app),
         ),
+        const Spacer(),
         const SizedBox(height: 16),
         FilledButton(
           onPressed: _reader == null ? null : _chooseReader,
@@ -204,29 +232,21 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   Widget _accessBody() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Expanded(
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(S.accessBody, style: _mutedBody),
-              const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: _tile,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(S.inSettings, style: TypeStyles.meta),
-                    const SizedBox(height: 8),
-                    Text(S.accessPath, style: TypeStyles.body),
-                  ],
-                ),
-              ),
-            ],
-          ),
+      Text(S.accessBody, style: _mutedBody),
+      const SizedBox(height: 24),
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: _tile,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(S.inSettings, style: TypeStyles.meta),
+            const SizedBox(height: 8),
+            Text(S.accessPath, style: TypeStyles.body),
+          ],
         ),
       ),
+      const Spacer(),
       const SizedBox(height: 16),
       FilledButton(
         onPressed: _openUsageAccess,
@@ -243,36 +263,25 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   Widget _reminderBody() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Expanded(
-        child: SingleChildScrollView(
+      InkWell(
+        onTap: _pickReminderTime,
+        borderRadius: _tileShape,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          decoration: _tile,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              InkWell(
-                onTap: _pickReminderTime,
-                borderRadius: _tileShape,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 24,
-                  ),
-                  decoration: _tile,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(_clock(_reminderMinutes), style: _clockStyle),
-                      const SizedBox(height: 8),
-                      Text(S.everyDay, style: _mutedLabel),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(S.reminderQuiet, style: _mutedBody),
+              Text(_clock(_reminderMinutes), style: _clockStyle),
+              const SizedBox(height: 8),
+              Text(S.everyDay, style: _mutedLabel),
             ],
           ),
         ),
       ),
+      const SizedBox(height: 24),
+      Text(S.reminderQuiet, style: _mutedBody),
+      const Spacer(),
       const SizedBox(height: 16),
       FilledButton(
         onPressed: _turnOnReminder,
@@ -414,17 +423,16 @@ class _GoalPickerState extends State<GoalPicker> {
           ],
         ),
         const SizedBox(height: 24),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             for (final preset in const [10, 15, 20, 30])
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: _Chip(
-                  minutes: preset,
-                  selected: int.tryParse(_field.text) == preset,
-                  onPressed: () => _set(preset),
-                ),
+              _Chip(
+                minutes: preset,
+                selected: int.tryParse(_field.text) == preset,
+                onPressed: () => _set(preset),
               ),
           ],
         ),
@@ -453,15 +461,17 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(24),
-      child: SizedBox(
-        height: 48,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(24),
+        // Shrink-wrap the pill; the box around it keeps the 48dp tap target.
         child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
           child: Container(
-            constraints: const BoxConstraints(minWidth: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: selected ? Palette.ink : Palette.tile,
               border: Border.all(
@@ -554,9 +564,17 @@ class _ReaderPickerState extends State<ReaderPicker> {
       return Text(S.noApps, style: _mutedLabel);
     }
     final bible = apps.where(isBibleApp).toList();
+    final selected = apps.where((app) => app.package == widget.selected);
     final collapsed = !_showAll && bible.isNotEmpty;
-    final shown = collapsed ? bible : apps;
-    return ListView(
+    final shown = collapsed
+        ? [
+            ...bible,
+            if (selected.isNotEmpty && !isBibleApp(selected.first))
+              selected.first,
+          ]
+        : apps;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final app in shown)
           _ReaderTile(

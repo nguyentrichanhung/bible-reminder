@@ -5,7 +5,9 @@ import 'package:bible_reminder/data/device_apps.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/reminder_channel.dart';
 import 'package:bible_reminder/data/usage_source.dart';
+import 'package:bible_reminder/domain/album.dart';
 import 'package:bible_reminder/domain/goal.dart';
+import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
 import 'package:bible_reminder/screens/journal_screen.dart';
@@ -72,6 +74,83 @@ Future<LocalStore> openStore() async {
   return store;
 }
 
+
+/// A store whose writes can be made to fail, so the screen's error path is
+/// reachable without a broken database.
+class FailingStore implements LocalStore {
+  FailingStore(this._inner);
+
+  final LocalStore _inner;
+  bool failGoalSave = false;
+  bool failSettingWrite = false;
+
+  @override
+  Future<void> saveGoal(Goal goal) async {
+    if (failGoalSave) throw StateError('goal write failed');
+    await _inner.saveGoal(goal);
+  }
+
+  @override
+  Future<void> writeSetting(String key, String? value) async {
+    if (failSettingWrite) throw StateError('setting write failed');
+    await _inner.writeSetting(key, value);
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+  @override
+  Future<Goal?> load() => _inner.load();
+  @override
+  Future<void> save(Goal goal) => _inner.save(goal);
+  @override
+  Future<Goal?> loadGoal() => _inner.loadGoal();
+  @override
+  Future<String?> readSetting(String key) => _inner.readSetting(key);
+  @override
+  Future<Duration> reportingOffset(Duration deviceOffset) =>
+      _inner.reportingOffset(deviceOffset);
+  @override
+  Future<UsageDay> upsertMeasuredDay(
+    UsageDay day, {
+    required int goalMinutes,
+    required bool isToday,
+    required DateTime now,
+  }) => _inner.upsertMeasuredDay(
+    day,
+    goalMinutes: goalMinutes,
+    isToday: isToday,
+    now: now,
+  );
+  @override
+  Future<Album> readAlbum({DateTime? now}) => _inner.readAlbum(now: now);
+  @override
+  Future<int> totalSeconds() => _inner.totalSeconds();
+  @override
+  Future<int> goalDays() => _inner.goalDays();
+  @override
+  Future<List<Milestone>> readMilestones() => _inner.readMilestones();
+  @override
+  Future<void> markMilestonesSeen(Set<String> codes) =>
+      _inner.markMilestonesSeen(codes);
+  @override
+  Future<List<UsageDay>> readDays(String fromDateKey, String untilDateKey) =>
+      _inner.readDays(fromDateKey, untilDateKey);
+  @override
+  Future<Set<String>> readUnlockedPieces() => _inner.readUnlockedPieces();
+  @override
+  Future<void> unlockPieces(Set<String> pieceIds) =>
+      _inner.unlockPieces(pieceIds);
+}
+
+
+/// A small screen scrolls, so a tap target may start below the fold.
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 String field(WidgetTester tester) =>
     tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
@@ -86,10 +165,25 @@ Future<AppController> pumpOnboarding(
   ReaderApp? preselected,
   ReminderChannel? reminder,
   TargetPlatform platform = TargetPlatform.android,
+  LocalStore Function(LocalStore inner)? wrapStore,
+  Size? size,
+  double textScale = 1,
+  double keyboard = 0,
 }) async {
+  if (size != null || textScale != 1 || keyboard != 0) {
+    tester.view.devicePixelRatio = 1;
+    if (size != null) tester.view.physicalSize = size;
+    if (keyboard != 0) {
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    }
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  }
   late AppController controller;
   await tester.runAsync(() async {
-    final store = await openStore();
+    final opened = await openStore();
+    final store = wrapStore?.call(opened) ?? opened;
     if (existingGoal) {
       await store.saveGoal(Goal.parse('20')!);
       await store.writeSetting(Setting.onboardingDone, '0');
@@ -423,5 +517,176 @@ void main() {
     );
     expect(find.byType(TodayScreen), findsNothing);
     expect(find.byType(JournalScreen), findsOneWidget);
+  });
+
+  testWidgets('a failed goal save shows S.cantSave and stays on the goal step', (
+    tester,
+  ) async {
+    final controller = await pumpOnboarding(tester, wrapStore: FailingStore.new);
+    (controller.store as FailingStore).failGoalSave = true;
+
+    await tester.tap(find.widgetWithText(FilledButton, S.cont));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantSave), findsOneWidget);
+    expect(find.text(S.goalTitle), findsOneWidget);
+    expect(find.text(S.readerTitle), findsNothing);
+    expect(controller.goal, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, S.cont))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('a failed reader save shows S.cantSave and stays on the reader step', (
+    tester,
+  ) async {
+    final controller = await pumpOnboarding(
+      tester,
+      existingGoal: true,
+      wrapStore: FailingStore.new,
+    );
+    await tester.tap(find.text(gateway.label));
+    await tester.pumpAndSettle();
+    (controller.store as FailingStore).failSettingWrite = true;
+
+    await tester.tap(find.widgetWithText(FilledButton, S.cont));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantSave), findsOneWidget);
+    expect(find.text(S.readerTitle), findsOneWidget);
+    expect(find.text(S.accessBody), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, S.cont))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('a failed goal edit shows S.cantSave and keeps the editor open', (
+    tester,
+  ) async {
+    late FailingStore store;
+    await tester.runAsync(() async {
+      final opened = await openStore();
+      await opened.saveGoal(Goal.parse('20')!);
+      await opened.writeSetting(Setting.onboardingDone, '1');
+      store = FailingStore(opened);
+      final controller = AppController(
+        store: store,
+        sourceFor: (_) => FakeSource(UsageStatus.unavailable),
+        platform: TargetPlatform.android,
+      );
+      await tester.pumpWidget(MyApp(controller: controller));
+      await controller.load();
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sửa mục tiêu'));
+    await tester.pumpAndSettle();
+    expect(find.text(S.dailyGoal), findsOneWidget);
+
+    store.failGoalSave = true;
+    await tester.enterText(find.byType(TextField), '40');
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantSave), findsOneWidget);
+    expect(find.text(S.dailyGoal), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, S.save))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('every step fits 320x568 at text scale 2', (tester) async {
+    await pumpOnboarding(
+      tester,
+      existingGoal: true,
+      size: const Size(320, 568),
+      textScale: 2,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.readerTitle), findsOneWidget);
+
+    await tapVisible(tester, find.text(gateway.label));
+    expect(tester.takeException(), isNull);
+
+    await tapVisible(tester, find.widgetWithText(FilledButton, S.cont));
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.accessBody), findsOneWidget);
+
+    await tapVisible(tester, find.text(S.notNow));
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.reminderTitle), findsOneWidget);
+
+    await tapVisible(tester, find.text(S.skip));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the goal step fits 320x568 with the keyboard up', (tester) async {
+    await pumpOnboarding(
+      tester,
+      size: const Size(320, 568),
+      textScale: 2,
+      keyboard: 300,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.goalTitle), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, S.cont), findsOneWidget);
+  });
+
+  testWidgets('the remaining steps fit 320x568 with the keyboard up', (
+    tester,
+  ) async {
+    await pumpOnboarding(
+      tester,
+      existingGoal: true,
+      size: const Size(320, 568),
+      textScale: 2,
+      keyboard: 300,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tapVisible(tester, find.text(gateway.label));
+    await tapVisible(tester, find.widgetWithText(FilledButton, S.cont));
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.accessBody), findsOneWidget);
+
+    await tapVisible(tester, find.text(S.notNow));
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.reminderTitle), findsOneWidget);
+  });
+
+  testWidgets('a preselected app that is not a Bible app stays listed', (
+    tester,
+  ) async {
+    await pumpOnboarding(tester, existingGoal: true, preselected: chrome);
+
+    expect(find.text(chrome.label), findsOneWidget);
+    expect(find.text(notes.label), findsNothing);
+    expect(find.text(S.showAllApps), findsOneWidget);
+  });
+
+  testWidgets('a long app list scrolls without overflowing', (tester) async {
+    final many = [
+      youVersion,
+      gateway,
+      for (var index = 1; index <= 30; index++)
+        ReaderApp(package: 'com.example.app$index', label: 'App $index'),
+    ];
+    await pumpOnboarding(tester, existingGoal: true, apps: many);
+
+    await tester.tap(find.text(S.showAllApps));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.scrollUntilVisible(find.text('App 30'), 200);
+    expect(find.text('App 30'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
