@@ -7,25 +7,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// A fully measured day unless [observedAt] says it was read before its end.
-UsageDay day(String key, int seconds, {int? goalMinutes, DateTime? observedAt}) =>
-    UsageDay(
-      localDateKey: key,
-      status: UsageStatus.measured,
-      seconds: seconds,
-      observedAt: observedAt ?? DateTime.utc(2030),
-      goalMinutes: goalMinutes,
-    );
+UsageDay day(
+  String key,
+  int seconds, {
+  int? goalMinutes,
+  DateTime? observedAt,
+}) => UsageDay(
+  localDateKey: key,
+  status: UsageStatus.measured,
+  seconds: seconds,
+  observedAt: observedAt ?? DateTime.utc(2030),
+  goalMinutes: goalMinutes,
+);
 
 /// A week ending 15 March 2024: 3 days at goal, one partial, one missing.
 final _week = [
   day('2024-03-09', 25 * 60),
   day('2024-03-10', 10 * 60),
   day('2024-03-12', 30 * 60),
-  day(
-    '2024-03-13',
-    15 * 60,
-    observedAt: DateTime.utc(2024, 3, 13, 10),
-  ),
+  day('2024-03-13', 15 * 60, observedAt: DateTime.utc(2024, 3, 13, 10)),
   day('2024-03-14', 5 * 60),
   day('2024-03-15', 20 * 60),
 ];
@@ -39,11 +39,7 @@ Future<void> show(
   MaterialApp(
     theme: editorialTheme,
     home: Scaffold(
-      body: JournalScreen(
-        anchor: anchor,
-        days: days,
-        goalMinutes: goalMinutes,
-      ),
+      body: JournalScreen(anchor: anchor, days: days, goalMinutes: goalMinutes),
     ),
   ),
 );
@@ -88,26 +84,23 @@ Finder ribbonShapes() => find.byWidgetPredicate((widget) {
 });
 
 void main() {
-  testWidgets('week caption counts reached days and lists newest first', (
+  testWidgets('week shows the chart only, no day-by-day text list', (
     tester,
   ) async {
     await show(tester, anchor: DateTime.utc(2024, 3, 15), days: _week);
 
     expect(find.text(S.periods[0]), findsOneWidget);
     expect(find.text(formatDuration(105 * 60)), findsOneWidget);
-    expect(
-      find.text('Mar 9 – Mar 15 · ${S.reachedOn(3)}'),
-      findsOneWidget,
-    );
+    expect(find.text('Mar 9 – Mar 15 · ${S.reachedOn(3)}'), findsOneWidget);
 
-    expect(find.text(S.today), findsOneWidget);
-    expect(find.text('Thu, Mar 14'), findsOneWidget);
-    expect(find.text('15 min · ${S.partial}'), findsOneWidget);
-    expect(find.text(S.noData), findsOneWidget);
-
-    final today = tester.getTopLeft(find.text(S.today)).dy;
-    final earlier = tester.getTopLeft(find.text('Thu, Mar 14')).dy;
-    expect(today, lessThan(earlier));
+    expect(find.text(S.today), findsNothing);
+    expect(find.text('Thu, Mar 14'), findsNothing);
+    expect(find.text('15 min · ${S.partial}'), findsNothing);
+    expect(find.text(S.noData), findsNothing);
+    // Each bar still carries its date and value for screen readers.
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Thursday, March 14: 5 min'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('chart opens on the week and keeps today on screen', (
@@ -293,9 +286,7 @@ void main() {
     await tester.pumpAndSettle();
     // The March bar carries the whole month, not just today.
     final bar = tester.getRect(
-      find.bySemanticsLabel(
-        '${monthName(3)} 2026: ${formatDuration(35 * 60)}',
-      ),
+      find.bySemanticsLabel('${monthName(3)} 2026: ${formatDuration(35 * 60)}'),
     );
     expect(bar.left, greaterThanOrEqualTo(0));
     expect(bar.right, lessThanOrEqualTo(390));
@@ -350,7 +341,7 @@ void main() {
     tester,
   ) async {
     await show(tester, anchor: DateTime.utc(2024, 3, 15), days: const []);
-    expect(find.text(S.noData), findsNWidgets(8));
+    expect(find.text(S.noData), findsOneWidget);
     expect(find.text(formatDuration(0)), findsNothing);
   });
 
@@ -359,12 +350,13 @@ void main() {
   ) async {
     await show(tester, anchor: DateTime.utc(2024, 3, 15), days: _week);
     final track = [
-      for (final element in find
-          .ancestor(
-            of: find.text(S.periods[0]),
-            matching: find.byType(Container),
-          )
-          .evaluate())
+      for (final element
+          in find
+              .ancestor(
+                of: find.text(S.periods[0]),
+                matching: find.byType(Container),
+              )
+              .evaluate())
         element.widget,
     ].whereType<Container>().toList();
     final decorations = [

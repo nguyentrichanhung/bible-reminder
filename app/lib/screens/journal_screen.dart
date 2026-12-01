@@ -122,22 +122,17 @@ class _JournalScreenState extends State<JournalScreen> {
                   alignment: Alignment.center,
                   decoration: ShapeDecoration(
                     shape: const StadiumBorder(),
-                    color: period == _period
-                        ? Palette.ink
-                        : Colors.transparent,
+                    color: period == _period ? Palette.ink : Colors.transparent,
                   ),
                   child: Text(
                     S.periods[index],
-                    style: TypeStyles.weighted(
-                      TypeStyles.label,
-                      period == _period
-                          ? FontWeight.w500
-                          : FontWeight.w400,
-                    ).copyWith(
-                      color: period == _period
-                          ? Palette.tile
-                          : Palette.ink,
-                    ),
+                    style:
+                        TypeStyles.weighted(
+                          TypeStyles.label,
+                          period == _period ? FontWeight.w500 : FontWeight.w400,
+                        ).copyWith(
+                          color: period == _period ? Palette.tile : Palette.ink,
+                        ),
                   ),
                 ),
               ),
@@ -167,8 +162,6 @@ class _JournalScreenState extends State<JournalScreen> {
             axisLabel: weekdayInitial,
             goalSeconds: widget.goalMinutes * 60,
           ),
-          const SizedBox(height: 24),
-          _dayList(buckets, today),
         ],
         JournalPeriod.month => [
           _calendar(buckets, today),
@@ -183,31 +176,6 @@ class _JournalScreenState extends State<JournalScreen> {
           ),
         ],
       };
-
-  Widget _dayList(List<JournalBucket> buckets, DateTime today) => Column(
-    children: [
-      for (final bucket in buckets.reversed)
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: Palette.hairline)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  bucket.start == today ? S.today : shortDate(bucket.start),
-                  style: TypeStyles.body,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(_value(bucket), style: TypeStyles.body),
-            ],
-          ),
-        ),
-    ],
-  );
 
   Widget _calendar(List<JournalBucket> buckets, DateTime today) {
     final cells = <JournalBucket?>[
@@ -315,8 +283,9 @@ class _Bars extends StatelessWidget {
     final goal = goalSeconds;
     final measuredMax = buckets.fold<int>(
       0,
-      (max, bucket) =>
-          bucket.seconds != null && bucket.seconds! > max ? bucket.seconds! : max,
+      (max, bucket) => bucket.seconds != null && bucket.seconds! > max
+          ? bucket.seconds!
+          : max,
     );
     final scale = [measuredMax, goal ?? 0, 1].reduce((a, b) => a > b ? a : b);
     final goalY = goal == null
@@ -377,10 +346,9 @@ class _Bars extends StatelessWidget {
                                   )
                                 else
                                   Container(
-                                    height: (_barArea *
-                                            bucket.seconds! /
-                                            scale)
-                                        .clamp(3.0, _barArea).toDouble(),
+                                    height: (_barArea * bucket.seconds! / scale)
+                                        .clamp(3.0, _barArea)
+                                        .toDouble(),
                                     decoration: BoxDecoration(
                                       color: isCurrent(bucket)
                                           ? Palette.ribbon

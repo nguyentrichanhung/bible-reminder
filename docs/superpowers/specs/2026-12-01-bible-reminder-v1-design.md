@@ -149,7 +149,7 @@ Những phần đã bỏ: "(tính đến hôm nay)", "thiếu N ngày", nút "S�
 - **Week:** 7 cột màu đen, một đường mục tiêu nét đứt.
   - Cột hôm nay màu đỏ.
   - Ngày không có dữ liệu là một vạch chấm, không vẽ thành cột 0.
-  - Bên dưới là danh sách ngày, mới nhất ở trên. Ngày không có dữ liệu ghi "No data".
+  - Không có danh sách ngày dạng chữ dưới biểu đồ (chủ sở hữu yêu cầu 2026-12-02). Số phút từng ngày nằm trong nhãn đọc màn hình của mỗi cột.
 - **Month:** dạng lịch.
   - Tròn đặc: đạt mục tiêu.
   - Vòng tròn: có đọc nhưng chưa đạt.
