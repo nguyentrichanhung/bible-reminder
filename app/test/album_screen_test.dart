@@ -290,6 +290,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MilestoneCard), findsOneWidget);
     expect(tester.takeException(), isNull);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.widgetWithText(AppBar, S.milestones), findsNothing);
   });
 
   testWidgets('iPhone shows the Screen Time line instead of the summary', (

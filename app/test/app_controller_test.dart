@@ -422,7 +422,8 @@ void main() {
     await controller.load();
 
     expect(controller.today!.status, UsageStatus.pending);
-    expect(controller.monthSeconds, 0);
+    expect(controller.monthSeconds, 720);
+    expect(controller.yearSeconds, 720);
     final stored = await store.readDays('2026-12-01', '2026-12-02');
     expect(stored.single.seconds, 720);
   });

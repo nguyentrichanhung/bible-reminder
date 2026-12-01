@@ -156,6 +156,27 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('the goal label stays clear of a bar taller than the goal', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      anchor: DateTime.utc(2026, 3, 15),
+      days: [
+        day('2026-03-13', 5 * 60),
+        day('2026-03-14', 10 * 60),
+        day('2026-03-15', 30 * 60),
+      ],
+    );
+
+    expect(find.text(S.goalMinutes(20)), findsOneWidget);
+    final bar = tester.getRect(ribbonShapes());
+    final label = tester.getRect(find.text(S.goalMinutes(20)));
+    // Today's bar reaches past the goal line, where the label used to sit.
+    expect(bar.top, lessThan(label.bottom));
+    expect(label.overlaps(bar), isFalse);
+  });
+
   testWidgets('month calendar marks each day state', (tester) async {
     final today = DateTime.utc(2026, 3, 15);
     await show(

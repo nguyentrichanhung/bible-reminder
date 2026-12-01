@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/album.dart';
 import '../ui/editorial_theme.dart';
-import '../ui/strings.dart';
 import '../ui/widgets/milestone_card.dart';
 
 /// One achieved milestone as a full page. Plan 2 adds Share.
@@ -16,7 +15,7 @@ class MilestoneScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Palette.canvas,
-      appBar: AppBar(title: const Text(S.milestones)),
+      appBar: AppBar(),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(

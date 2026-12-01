@@ -114,14 +114,11 @@ class AppController extends ChangeNotifier {
         _dateKey(earliest),
         _dateKey(tomorrow),
       );
-      // A non-measured today contributes nothing, even if an old row exists.
-      bool counts(UsageDay day) =>
-          day.localDateKey != todayKey ||
-          measured?.status == UsageStatus.measured;
+      // R26: every stored measured row counts, today's included; the status
+      // only decides whether Today may show a figure.
       int total(String fromKey) => [
         for (final day in stored)
-          if (counts(day) && day.localDateKey.compareTo(fromKey) >= 0)
-            day.seconds!,
+          if (day.localDateKey.compareTo(fromKey) >= 0) day.seconds!,
       ].fold(0, (sum, seconds) => sum + seconds);
       final history = [
         for (final day in stored)

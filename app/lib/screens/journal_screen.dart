@@ -9,6 +9,9 @@ import '../ui/strings.dart';
 const _barArea = 120.0;
 // Room above the bars for the goal label, so it never leaves the chart.
 const _goalRoom = 32.0;
+// Right gutter holding the goal label, so no bar can sit under it. Sized for
+// `S.goalMinutes` at the default text scale; longer text wraps inside it.
+const _goalGutter = 72.0;
 const _barShape = BorderRadius.vertical(top: Radius.circular(6));
 const _barPadding = EdgeInsets.symmetric(horizontal: 4);
 
@@ -328,7 +331,7 @@ class _Bars extends StatelessWidget {
               if (goal != null) ...[
                 Positioned(
                   left: 0,
-                  right: 0,
+                  right: _goalGutter,
                   bottom: goalY,
                   child: SizedBox(
                     height: 1,
@@ -337,16 +340,18 @@ class _Bars extends StatelessWidget {
                 ),
                 Positioned(
                   right: 0,
+                  width: _goalGutter,
                   bottom: goalY + 2,
                   child: Text(
                     S.goalMinutes(goal ~/ 60),
+                    textAlign: TextAlign.right,
                     style: TypeStyles.meta,
                   ),
                 ),
               ],
               Positioned(
                 left: 0,
-                right: 0,
+                right: goal == null ? 0 : _goalGutter,
                 bottom: 0,
                 height: _barArea,
                 child: Row(
@@ -395,21 +400,24 @@ class _Bars extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            for (final bucket in buckets)
-              Expanded(
-                child: Padding(
-                  padding: _barPadding,
-                  child: Text(
-                    axisLabel(bucket.start),
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                    style: TypeStyles.meta,
+        Padding(
+          padding: EdgeInsets.only(right: goal == null ? 0 : _goalGutter),
+          child: Row(
+            children: [
+              for (final bucket in buckets)
+                Expanded(
+                  child: Padding(
+                    padding: _barPadding,
+                    child: Text(
+                      axisLabel(bucket.start),
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: TypeStyles.meta,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ],
     );

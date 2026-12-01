@@ -404,6 +404,19 @@ void main() {
     expect(find.text(formatDuration(0)), findsNWidgets(2));
   });
 
+  testWidgets('a stored today still counts without access, but shows no figure', (
+    tester,
+  ) async {
+    await tester.runAsync(() => add(DateTime(2026, 1, 1), 2280));
+    await show(tester, FakeSource(UsageStatus.permissionMissing));
+
+    expect(controller.today!.status, UsageStatus.permissionMissing);
+    expect(controller.monthSeconds, 2280);
+    expect(controller.yearSeconds, 2280);
+    expect(find.text(formatDuration(2280)), findsNWidgets(2));
+    expect(figure, findsNothing);
+  });
+
   testWidgets('the goal pill opens the goal editor', (tester) async {
     await show(tester, FakeSource(UsageStatus.measured, 12 * 60));
     await tester.tap(find.text(S.goalPill(20)));
