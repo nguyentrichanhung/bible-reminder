@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../domain/album.dart';
 import '../domain/goal.dart';
+import '../domain/milestones.dart';
 import '../domain/usage.dart';
 import 'goal_store.dart';
 
@@ -221,15 +222,44 @@ class LocalStore implements GoalStore {
     return rows.single['total'] as int;
   }
 
-  Future<int> goalDays() async {
-    final goal = await loadGoal();
+  Future<int> goalDays() => _goalDays(_db);
+
+  Future<int> _goalDays(DatabaseExecutor db) async {
+    final goals = await db.query('goal', where: 'id = ?', whereArgs: [1]);
+    final goal = goals.isEmpty ? null : Goal.parse('${goals.single['minutes']}');
     if (goal == null) return 0;
-    final rows = await _db.rawQuery(
+    final rows = await db.rawQuery(
       'SELECT COUNT(*) AS days FROM usage_days '
       'WHERE seconds >= COALESCE(goal_minutes, ?) * 60',
       [goal.minutes],
     );
     return rows.single['days'] as int;
+  }
+
+  Future<List<Milestone>> readMilestones() async {
+    final rows = await _db.query('milestones', orderBy: 'achieved_at, code');
+    return [
+      for (final row in rows)
+        Milestone(
+          row['code'] as String,
+          DateTime.fromMillisecondsSinceEpoch(
+            row['achieved_at'] as int,
+            isUtc: true,
+          ),
+          (row['seen'] as int) != 0,
+        ),
+    ];
+  }
+
+  Future<void> markMilestonesSeen(Set<String> codes) async {
+    for (final code in codes) {
+      await _db.update(
+        'milestones',
+        {'seen': 1},
+        where: 'code = ?',
+        whereArgs: [code],
+      );
+    }
   }
 
   Future<Album> _evaluateAlbum(Transaction txn, DateTime now) async {
@@ -253,7 +283,19 @@ class LocalStore implements GoalStore {
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
       unlockedAt[id] = now;
     }
-    return Album.evaluate(total, unlockedAt);
+    final album = Album.evaluate(total, unlockedAt);
+    // Achieved milestones are dated by the same clock as the piece dates and are never removed.
+    for (final code in achievedCodes(
+      album: album,
+      goalDays: await _goalDays(txn),
+    )) {
+      await txn.insert('milestones', {
+        'code': code,
+        'achieved_at': now.millisecondsSinceEpoch,
+        'seen': 0,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    return album;
   }
 
   Future<List<UsageDay>> readDays(
