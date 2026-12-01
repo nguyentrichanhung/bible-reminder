@@ -247,6 +247,15 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setReader(String package, String label) async {
+    // R33: reselecting the chosen reader keeps the cutoff it already has, so
+    // later catch-up does not stop counting from now.
+    if (package == readerPackage) {
+      if (label == readerLabel) return;
+      await store.writeSetting(Setting.readerLabel, label);
+      readerLabel = label;
+      notifyListeners();
+      return;
+    }
     // R29: invalidate running refreshes at once, but keep measuring the old
     // reader until the whole choice is stored, so a failed save can never leave
     // the app measuring a reader that a restart would not remember.

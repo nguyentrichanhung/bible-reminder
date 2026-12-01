@@ -415,6 +415,36 @@ void main() {
     );
   });
 
+  test('reselecting the same reader keeps its cutoff', () async {
+    var now = DateTime.utc(2026, 12, 1, 10);
+    final first = RecordingSource(status: UsageStatus.pending);
+    final second = RecordingSource(seconds: 120);
+    final controller = AppController(
+      store: store,
+      sourceFor: (readerPackage) => readerPackage == 'b' ? second : first,
+      clock: () => now,
+      deviceOffset: () => Duration.zero,
+      platform: TargetPlatform.android,
+    );
+    await controller.load();
+    await controller.setReader('b', 'Reader B');
+    final since = await store.readSetting(Setting.readerSince);
+    second.askedKeys.clear();
+
+    now = DateTime.utc(2026, 12, 1, 11);
+    await controller.setReader('b', 'Reader B');
+
+    expect(await store.readSetting(Setting.readerSince), since);
+    expect(second.askedKeys, isEmpty);
+
+    await controller.setReader('b', 'Reader B2');
+
+    expect(controller.readerLabel, 'Reader B2');
+    expect(await store.readSetting(Setting.readerLabel), 'Reader B2');
+    expect(await store.readSetting(Setting.readerSince), since);
+    expect(second.askedKeys, isEmpty);
+  });
+
   test('a same-day reader switch starts the day at the switch', () async {
     final first = RecordingSource(status: UsageStatus.pending);
     final second = RecordingSource(seconds: 120);
