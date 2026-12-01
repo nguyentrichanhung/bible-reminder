@@ -289,6 +289,53 @@ void main() {
     await upgraded.close();
     expect(rows, {'seed-1': null, 'seed-2': t1.millisecondsSinceEpoch});
   });
+  test('the first read dates a painting it newly completes', () async {
+    Future<String> upgraded(String name, List<String> pieces) async {
+      final path = '${directory.path}/$name.db';
+      final legacy = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(version: 3),
+      );
+      await legacy.execute(
+        'CREATE TABLE goal (id INTEGER PRIMARY KEY CHECK (id = 1), minutes INTEGER NOT NULL)',
+      );
+      await legacy.execute(
+        'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, observed_at INTEGER, PRIMARY KEY (source_key, local_date_key))',
+      );
+      await legacy.execute(
+        'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
+      );
+      await legacy.execute(
+        'CREATE TABLE reporting_offset (id INTEGER PRIMARY KEY CHECK (id = 1), seconds INTEGER NOT NULL)',
+      );
+      await legacy.execute(
+        "INSERT INTO usage_days VALUES ('platform', '2026-11-30', 3600, NULL)",
+      );
+      for (final id in pieces) {
+        await legacy.execute("INSERT INTO unlocked_pieces VALUES ('$id')");
+      }
+      await legacy.close();
+      return path;
+    }
+
+    await store.close();
+    store = await LocalStore.open(
+      databaseFactory: databaseFactoryFfi,
+      path: await upgraded('first-read-new', []),
+    );
+    final fresh = await store.readAlbum(now: t1);
+    expect(fresh.pictures.first.complete, isTrue);
+    expect(fresh.pictures.first.completedAt, t1);
+
+    await store.close();
+    store = await LocalStore.open(
+      databaseFactory: databaseFactoryFfi,
+      path: await upgraded('first-read-migrated', ['seed-1']),
+    );
+    final migrated = await store.readAlbum(now: t1);
+    expect(migrated.pictures.first.complete, isTrue);
+    expect(migrated.pictures.first.completedAt, isNull);
+  });
   test(
     'opening a newer database rejects it without changing its contents',
     () async {

@@ -236,22 +236,24 @@ class LocalStore implements GoalStore {
     final rows = await txn.rawQuery(
       'SELECT COALESCE(SUM(seconds), 0) AS total FROM usage_days',
     );
-    final stored = <String, DateTime?>{};
+    final total = rows.single['total'] as int;
+    final unlockedAt = <String, DateTime?>{};
     for (final row in await txn.query('unlocked_pieces')) {
       final at = row['unlocked_at'] as int?;
-      stored[row['piece_id'] as String] = at == null
+      unlockedAt[row['piece_id'] as String] = at == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(at, isUtc: true);
     }
-    final album = Album.evaluate(rows.single['total'] as int, stored);
     // Migrated rows keep their stored value, including NULL; only new ids are dated.
-    for (final id in album.unlockedPieceIds.difference(stored.keys.toSet())) {
+    for (final id in Album.evaluate(total, unlockedAt).unlockedPieceIds) {
+      if (unlockedAt.containsKey(id)) continue;
       await txn.insert('unlocked_pieces', {
         'piece_id': id,
         'unlocked_at': now.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      unlockedAt[id] = now;
     }
-    return album;
+    return Album.evaluate(total, unlockedAt);
   }
 
   Future<List<UsageDay>> readDays(
