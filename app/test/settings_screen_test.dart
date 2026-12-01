@@ -5,7 +5,9 @@ import 'package:bible_reminder/data/device_apps.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/reminder_channel.dart';
 import 'package:bible_reminder/data/usage_source.dart';
+import 'package:bible_reminder/domain/album.dart';
 import 'package:bible_reminder/domain/goal.dart';
+import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
 import 'package:bible_reminder/screens/start_screen.dart';
@@ -36,7 +38,14 @@ class FakeReminder extends ReminderChannel {
   FakeReminder({this.granted = true});
 
   final bool granted;
-  int? scheduledMinutes;
+  final scheduled =
+      <
+        ({int minutesOfDay, String? package, int goalMinutes, Duration offset})
+      >[];
+  int cancels = 0;
+
+  int? get scheduledMinutes =>
+      scheduled.isEmpty ? null : scheduled.last.minutesOfDay;
 
   @override
   Future<void> schedule({
@@ -44,13 +53,85 @@ class FakeReminder extends ReminderChannel {
     String? package,
     required int goalMinutes,
     required Duration offset,
-  }) async => scheduledMinutes = minutesOfDay;
+  }) async {
+    scheduled.add((
+      minutesOfDay: minutesOfDay,
+      package: package,
+      goalMinutes: goalMinutes,
+      offset: offset,
+    ));
+  }
 
   @override
-  Future<void> cancel() async => scheduledMinutes = null;
+  Future<void> cancel() async => cancels++;
 
   @override
   Future<bool> requestPermission() async => granted;
+}
+
+/// A store whose reminder writes can fail, so the screen's error path is
+/// reachable without a broken database.
+class FailingReminderStore implements LocalStore {
+  FailingReminderStore(this._inner);
+
+  final LocalStore _inner;
+  bool failReminderWrites = false;
+
+  @override
+  Future<void> writeSetting(String key, String? value) async {
+    if (failReminderWrites &&
+        (key == Setting.reminderEnabled || key == Setting.reminderMinutes)) {
+      throw StateError('reminder write failed');
+    }
+    await _inner.writeSetting(key, value);
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+  @override
+  Future<Goal?> load() => _inner.load();
+  @override
+  Future<void> save(Goal goal) => _inner.save(goal);
+  @override
+  Future<Goal?> loadGoal() => _inner.loadGoal();
+  @override
+  Future<void> saveGoal(Goal goal) => _inner.saveGoal(goal);
+  @override
+  Future<String?> readSetting(String key) => _inner.readSetting(key);
+  @override
+  Future<Duration> reportingOffset(Duration deviceOffset) =>
+      _inner.reportingOffset(deviceOffset);
+  @override
+  Future<UsageDay> upsertMeasuredDay(
+    UsageDay day, {
+    required int goalMinutes,
+    required bool isToday,
+    required DateTime now,
+  }) => _inner.upsertMeasuredDay(
+    day,
+    goalMinutes: goalMinutes,
+    isToday: isToday,
+    now: now,
+  );
+  @override
+  Future<Album> readAlbum({DateTime? now}) => _inner.readAlbum(now: now);
+  @override
+  Future<int> totalSeconds() => _inner.totalSeconds();
+  @override
+  Future<int> goalDays() => _inner.goalDays();
+  @override
+  Future<List<Milestone>> readMilestones() => _inner.readMilestones();
+  @override
+  Future<void> markMilestonesSeen(Set<String> codes) =>
+      _inner.markMilestonesSeen(codes);
+  @override
+  Future<List<UsageDay>> readDays(String fromDateKey, String untilDateKey) =>
+      _inner.readDays(fromDateKey, untilDateKey);
+  @override
+  Future<Set<String>> readUnlockedPieces() => _inner.readUnlockedPieces();
+  @override
+  Future<void> unlockPieces(Set<String> pieceIds) =>
+      _inner.unlockPieces(pieceIds);
 }
 
 const gateway = ReaderApp(package: 'com.bible.gateway', label: 'Bible Gateway');
@@ -99,9 +180,10 @@ void main() {
     TargetPlatform platform = TargetPlatform.android,
     bool reminderOn = false,
     ReminderChannel? reminder,
+    LocalStore Function(LocalStore inner)? wrapStore,
   }) async {
     controller = AppController(
-      store: store,
+      store: wrapStore?.call(store) ?? store,
       sourceFor: (_) => FakeSource(status, seconds),
       clock: () => DateTime(2026, 1, 5),
       deviceOffset: () => Duration.zero,
@@ -181,8 +263,94 @@ void main() {
 
     expect(switchOn(tester), isFalse);
     expect(controller.reminderEnabled, isFalse);
-    expect(reminder.scheduledMinutes, isNull);
+    expect(reminder.scheduled, isEmpty);
+    expect(find.text(S.notificationsOff), findsOneWidget);
+    expect(find.text(S.cantSave), findsNothing);
+  });
+
+  testWidgets('enabling schedules with the current reminder settings', (
+    tester,
+  ) async {
+    final reminder = FakeReminder();
+    await show(tester, reminder: reminder);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(reminder.scheduled, [
+      (
+        minutesOfDay: 420,
+        package: 'com.reader',
+        goalMinutes: 20,
+        offset: Duration.zero,
+      ),
+    ]);
+    expect(switchOn(tester), isTrue);
+  });
+
+  testWidgets('disabling the reminder cancels it', (tester) async {
+    final reminder = FakeReminder();
+    final controller = await show(tester, reminderOn: true, reminder: reminder);
+    expect(switchOn(tester), isTrue);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    expect(reminder.cancels, 1);
+    expect(controller.reminderEnabled, isFalse);
+    expect(switchOn(tester), isFalse);
+  });
+
+  testWidgets('a failed reminder write keeps the previous reminder', (
+    tester,
+  ) async {
+    final reminder = FakeReminder();
+    final failing = FailingReminderStore(store);
+    final controller = await show(
+      tester,
+      reminderOn: true,
+      reminder: reminder,
+      wrapStore: (_) => failing,
+    );
+    expect(switchOn(tester), isTrue);
+    failing.failReminderWrites = true;
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
     expect(find.text(S.cantSave), findsOneWidget);
+    expect(switchOn(tester), isTrue);
+    expect(find.text('7:00 AM'), findsOneWidget);
+    expect(controller.reminderEnabled, isTrue);
+    expect(controller.reminderMinutes, 420);
+    expect(reminder.cancels, 0);
+    await tester.runAsync(() async {
+      expect(await store.readSetting(Setting.reminderEnabled), '1');
+      expect(await store.readSetting(Setting.reminderMinutes), '420');
+    });
+  });
+
+  testWidgets('back from the goal editor and reader picker saves nothing', (
+    tester,
+  ) async {
+    mockInstalledApps(const [gateway]);
+    final controller = await show(tester);
+
+    await tester.tap(find.text(S.dailyGoal));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '40');
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(controller.goal?.minutes, 20);
+    expect(find.text(S.goalMinutes(20)), findsOneWidget);
+
+    await tester.tap(find.text(S.readingApp));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(controller.readerPackage, 'com.reader');
+    expect(controller.readerLabel, 'YouVersion');
+    expect(find.text('YouVersion'), findsOneWidget);
   });
 
   testWidgets('time change reschedules with new minutes', (tester) async {

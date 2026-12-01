@@ -74,6 +74,8 @@ abstract final class S {
   static const dailyReminder = 'Daily reminder',
       time = 'Time',
       version = 'Version';
+  static const notificationsOff =
+      'Notifications are off for Bible Reminder. Turn them on in system settings.';
   // Errors and placeholders
   static const cantOpenData = "Can't open the data on this phone";
   static const cantOpenSettings = "Can't open Settings";

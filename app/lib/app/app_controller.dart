@@ -76,7 +76,9 @@ class AppController extends ChangeNotifier {
     }
     _source = _sourceFor(readerPackage);
     await refresh();
-    if (reminderEnabled) await _scheduleReminder();
+    if (reminderEnabled) {
+      await _scheduleReminder(enabled: true, minutes: reminderMinutes);
+    }
     _loaded = true;
     notifyListeners();
   }
@@ -204,7 +206,7 @@ class AppController extends ChangeNotifier {
     await store.saveGoal(value);
     goal = value;
     await refresh();
-    await _scheduleReminder();
+    await _scheduleReminder(enabled: reminderEnabled, minutes: reminderMinutes);
   }
 
   Future<void> setReader(String package, String label) async {
@@ -217,37 +219,46 @@ class AppController extends ChangeNotifier {
     await store.writeSetting(Setting.readerPackage, package);
     await store.writeSetting(Setting.readerLabel, label);
     await refresh();
-    await _scheduleReminder();
+    await _scheduleReminder(enabled: reminderEnabled, minutes: reminderMinutes);
   }
 
   Future<bool> setReminder({required bool enabled, int? minutes}) async {
     final channel = _reminder;
     if (!isAndroid || channel == null) return true;
     if (enabled && !await channel.requestPermission()) {
-      reminderEnabled = false;
-      await store.writeSetting(Setting.reminderEnabled, '0');
-      await _scheduleReminder();
-      notifyListeners();
+      await _applyReminder(enabled: false, minutes: reminderMinutes);
       return false;
     }
-    reminderEnabled = enabled;
-    if (minutes != null) reminderMinutes = minutes;
-    await store.writeSetting(Setting.reminderEnabled, enabled ? '1' : '0');
-    await store.writeSetting(Setting.reminderMinutes, '$reminderMinutes');
-    await _scheduleReminder();
-    notifyListeners();
+    await _applyReminder(enabled: enabled, minutes: minutes ?? reminderMinutes);
     return true;
   }
 
-  Future<void> _scheduleReminder() async {
+  /// Persists and schedules first, so a write or an alarm that throws leaves
+  /// the published state — and the screen — on the previous reminder.
+  Future<void> _applyReminder({
+    required bool enabled,
+    required int minutes,
+  }) async {
+    await store.writeSetting(Setting.reminderEnabled, enabled ? '1' : '0');
+    await store.writeSetting(Setting.reminderMinutes, '$minutes');
+    await _scheduleReminder(enabled: enabled, minutes: minutes);
+    reminderEnabled = enabled;
+    reminderMinutes = minutes;
+    notifyListeners();
+  }
+
+  Future<void> _scheduleReminder({
+    required bool enabled,
+    required int minutes,
+  }) async {
     final channel = _reminder;
     if (!isAndroid || channel == null) return;
-    if (!reminderEnabled) {
+    if (!enabled) {
       await channel.cancel();
       return;
     }
     await channel.schedule(
-      minutesOfDay: reminderMinutes,
+      minutesOfDay: minutes,
       package: readerPackage,
       goalMinutes: goal?.minutes ?? 0,
       offset: reportingOffset,
@@ -285,6 +296,9 @@ class _SupersededSource implements UsageSource {
   Future<UsageDay> readDay(DayWindow day) async {
     final measured = await _source.readDay(day);
     if (_isCurrent()) return measured;
-    return UsageDay(localDateKey: day.localDateKey, status: UsageStatus.pending);
+    return UsageDay(
+      localDateKey: day.localDateKey,
+      status: UsageStatus.pending,
+    );
   }
 }

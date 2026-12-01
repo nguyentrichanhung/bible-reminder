@@ -63,39 +63,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await const MethodChannel('vn.biblereminder/usage')
           .invokeMethod<void>('openUsageAccessSettings');
     } on PlatformException {
-      _reportCantOpenSettings();
+      _report(S.cantOpenSettings);
     } on MissingPluginException {
-      _reportCantOpenSettings();
+      _report(S.cantOpenSettings);
     }
   }
 
-  void _reportCantOpenSettings() {
+  void _report(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text(S.cantOpenSettings)));
-  }
-
-  void _reportCantSave() {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text(S.cantSave)));
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// One reminder write at a time. A denied notification permission comes back
-  /// as false, which leaves the switch off and tells the user the change did
-  /// not stick.
+  /// as false, so the switch stays off and the copy says why; a failed write
+  /// throws, which leaves the previous reminder on screen.
   Future<void> _setReminder({required bool enabled, int? minutes}) async {
     if (_saving) return;
     setState(() => _saving = true);
-    bool saved;
     try {
-      saved = await _controller.setReminder(enabled: enabled, minutes: minutes);
+      if (!await _controller.setReminder(enabled: enabled, minutes: minutes)) {
+        _report(S.notificationsOff);
+      }
     } catch (_) {
-      saved = false;
+      _report(S.cantSave);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-    if (!saved) _reportCantSave();
   }
 
   Future<void> _pickTime() async {
