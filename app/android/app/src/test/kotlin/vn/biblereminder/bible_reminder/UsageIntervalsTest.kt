@@ -55,4 +55,8 @@ class UsageIntervalsTest {
         assertEquals(UsageResult("measured", 300), measure(events, 1500, 0, 2000, countFrom = 1200))
         assertEquals(UsageResult("measured", 1500), measure(events, 1500, 0, 2000))
     }
+    @Test fun aCutoffAfterTheWindowCreditsZeroNotANegative() {
+        val events = listOf(event(0), event(1500, resumed = false))
+        assertEquals(UsageResult("measured", 0), measure(events, 1500, 0, 2000, countFrom = 5000))
+    }
 }

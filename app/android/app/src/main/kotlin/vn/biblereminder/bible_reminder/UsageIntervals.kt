@@ -49,6 +49,7 @@ private fun activeMillis(events: List<UsageEvent>, selected: String, start: Long
         if (right > coveredUntil) total += right - maxOf(left, coveredUntil)
         coveredUntil = maxOf(coveredUntil, right)
     }
-    total = total.coerceAtMost(end - start)
+    // An empty window (a switch after the query end) credits nothing, never a negative.
+    total = total.coerceAtMost(maxOf(0L, end - start))
     return total
 }

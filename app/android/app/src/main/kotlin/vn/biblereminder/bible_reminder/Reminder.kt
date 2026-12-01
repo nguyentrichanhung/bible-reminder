@@ -264,8 +264,16 @@ class ReminderReceiver : BroadcastReceiver() {
         // R31: record the delivery first, so reopening the app (or a second alarm
         // in an autumn overlap) never fires the same local day twice.
         val today = LocalDate.now(ZoneId.systemDefault()).toString()
-        if (!ReminderLogic.shouldFireOn(prefs.getString("lastFiredDate", null), today)) return
-        prefs.edit().putString("lastFiredDate", today).apply()
+        // Check and claim together, so two overlapping deliveries cannot both pass.
+        val claimed = synchronized(ReminderReceiver::class.java) {
+            if (!ReminderLogic.shouldFireOn(prefs.getString("lastFiredDate", null), today)) {
+                false
+            } else {
+                prefs.edit().putString("lastFiredDate", today).commit()
+                true
+            }
+        }
+        if (!claimed) return
         val packageName = prefs.getString("package", null)
         val goalMinutes = prefs.getInt("goalMinutes", 0)
         val offsetSeconds = prefs.getInt("offsetSeconds", 0)
