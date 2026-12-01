@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Paper-and-ink palette from the v1 design.
-abstract final class Ink {
+abstract final class Palette {
   static const canvas = Color(0xfff7f7f5);
   static const tile = Color(0xffffffff);
   static const hairline = Color(0xffe6e6e6);
@@ -58,7 +58,7 @@ abstract final class TypeStyles {
   static const meta = TextStyle(
     fontFamily: 'JetBrainsMono',
     fontSize: 11,
-    color: Ink.muted,
+    color: Palette.muted,
     fontWeight: FontWeight.w400,
     fontVariations: [FontVariation('wght', 400)],
   );
@@ -72,28 +72,28 @@ abstract final class TypeStyles {
       );
 }
 
-final editorialTheme = ThemeData(
+final _baseTheme = ThemeData(
   useMaterial3: true,
   fontFamily: 'InterTight',
-  scaffoldBackgroundColor: Ink.canvas,
+  scaffoldBackgroundColor: Palette.canvas,
   colorScheme: const ColorScheme.light(
-    primary: Ink.ink,
+    primary: Palette.ink,
     onPrimary: Colors.white,
     primaryContainer: Color(0xffeeeeee),
-    onPrimaryContainer: Ink.ink,
-    secondary: Ink.ink,
+    onPrimaryContainer: Palette.ink,
+    secondary: Palette.ink,
     onSecondary: Colors.white,
     secondaryContainer: Color(0xffeeeeee),
-    onSecondaryContainer: Ink.ink,
-    tertiary: Ink.ink,
+    onSecondaryContainer: Palette.ink,
+    tertiary: Palette.ink,
     onTertiary: Colors.white,
     tertiaryContainer: Color(0xffeeeeee),
-    onTertiaryContainer: Ink.ink,
-    surface: Ink.tile,
-    onSurface: Ink.ink,
+    onTertiaryContainer: Palette.ink,
+    surface: Palette.tile,
+    onSurface: Palette.ink,
     surfaceDim: Color(0xffdddddd),
-    surfaceBright: Ink.tile,
-    surfaceContainerLowest: Ink.tile,
+    surfaceBright: Palette.tile,
+    surfaceContainerLowest: Palette.tile,
     surfaceContainerLow: Color(0xfffafafa),
     surfaceContainer: Color(0xfff5f5f5),
     surfaceContainerHigh: Color(0xffeeeeee),
@@ -101,22 +101,22 @@ final editorialTheme = ThemeData(
     onSurfaceVariant: Color(0xff444444),
     outline: Color(0xff777777),
     outlineVariant: Color(0xffcccccc),
-    shadow: Ink.ink,
-    scrim: Ink.ink,
+    shadow: Palette.ink,
+    scrim: Palette.ink,
     inverseSurface: Color(0xff303030),
     onInverseSurface: Colors.white,
     inversePrimary: Color(0xffcccccc),
     surfaceTint: Colors.transparent,
-    error: Ink.ink,
+    error: Palette.ink,
     onError: Colors.white,
     errorContainer: Color(0xffeeeeee),
-    onErrorContainer: Ink.ink,
+    onErrorContainer: Palette.ink,
   ),
-  appBarTheme: const AppBarTheme(backgroundColor: Ink.canvas, elevation: 0),
-  dividerTheme: const DividerThemeData(color: Ink.rule),
+  appBarTheme: const AppBarTheme(backgroundColor: Palette.canvas, elevation: 0),
+  dividerTheme: const DividerThemeData(color: Palette.rule),
   filledButtonTheme: FilledButtonThemeData(
     style: FilledButton.styleFrom(
-      backgroundColor: Ink.ink,
+      backgroundColor: Palette.ink,
       foregroundColor: Colors.white,
       minimumSize: const Size(64, 48),
       shape: const StadiumBorder(),
@@ -124,9 +124,9 @@ final editorialTheme = ThemeData(
   ),
   outlinedButtonTheme: OutlinedButtonThemeData(
     style: OutlinedButton.styleFrom(
-      backgroundColor: Ink.tile,
-      foregroundColor: Ink.ink,
-      side: const BorderSide(color: Ink.hairline),
+      backgroundColor: Palette.tile,
+      foregroundColor: Palette.ink,
+      side: const BorderSide(color: Palette.hairline),
       minimumSize: const Size(48, 48),
       shape: const StadiumBorder(),
     ),
@@ -136,11 +136,11 @@ final editorialTheme = ThemeData(
   ),
   navigationBarTheme: NavigationBarThemeData(
     elevation: 0,
-    indicatorColor: Ink.ink,
+    indicatorColor: Palette.ink,
     indicatorShape: const StadiumBorder(),
     iconTheme: WidgetStateProperty.resolveWith(
       (states) => IconThemeData(
-        color: states.contains(WidgetState.selected) ? Colors.white : Ink.muted,
+        color: states.contains(WidgetState.selected) ? Colors.white : Palette.muted,
       ),
     ),
     labelTextStyle: WidgetStateProperty.resolveWith(
@@ -148,8 +148,42 @@ final editorialTheme = ThemeData(
           ? TypeStyles.weighted(
               TypeStyles.label,
               FontWeight.w500,
-            ).copyWith(color: Ink.ink)
-          : TypeStyles.label.copyWith(color: Ink.muted),
+            ).copyWith(color: Palette.ink)
+          : TypeStyles.label.copyWith(color: Palette.muted),
     ),
   ),
 );
+
+final editorialTheme = _baseTheme.copyWith(
+  textTheme: _withWght(_baseTheme.textTheme),
+);
+
+/// A variable font keeps the base instance unless the `wght` axis is set, so
+/// every text style carries its own weight explicitly.
+TextTheme _withWght(TextTheme base) {
+  TextStyle? wght(TextStyle? style) => style?.copyWith(
+    fontVariations: [
+      FontVariation(
+        'wght',
+        (style.fontWeight ?? FontWeight.w400).value.toDouble(),
+      ),
+    ],
+  );
+  return base.copyWith(
+    displayLarge: wght(base.displayLarge),
+    displayMedium: wght(base.displayMedium),
+    displaySmall: wght(base.displaySmall),
+    headlineLarge: wght(base.headlineLarge),
+    headlineMedium: wght(base.headlineMedium),
+    headlineSmall: wght(base.headlineSmall),
+    titleLarge: wght(base.titleLarge),
+    titleMedium: wght(base.titleMedium),
+    titleSmall: wght(base.titleSmall),
+    bodyLarge: wght(base.bodyLarge),
+    bodyMedium: wght(base.bodyMedium),
+    bodySmall: wght(base.bodySmall),
+    labelLarge: wght(base.labelLarge),
+    labelMedium: wght(base.labelMedium),
+    labelSmall: wght(base.labelSmall),
+  );
+}

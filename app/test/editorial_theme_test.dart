@@ -1,6 +1,15 @@
 import 'package:bible_reminder/ui/editorial_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' hide Ink;
+import 'package:material_ui/material_ui.dart';
+
+void expectWght(TextStyle? style, String reason) {
+  expect(style?.fontVariations, [
+    FontVariation(
+      'wght',
+      (style!.fontWeight ?? FontWeight.w400).value.toDouble(),
+    ),
+  ], reason: reason);
+}
 
 void main() {
   testWidgets('selected tab is a white icon on the ink pill with an ink label', (
@@ -40,12 +49,15 @@ void main() {
 
     expect(tester.widget<Icon>(find.byIcon(Icons.book)).color, Colors.white);
     final selected = tester.widget<Text>(find.text('Today')).style;
-    expect(selected?.color, Ink.ink);
+    expect(selected?.color, Palette.ink);
     expect(selected?.fontWeight, FontWeight.w500);
     expect(selected?.fontVariations, [const FontVariation('wght', 500)]);
 
-    expect(tester.widget<Icon>(find.byIcon(Icons.edit)).color, Ink.muted);
-    expect(tester.widget<Text>(find.text('Journal')).style?.color, Ink.muted);
+    expect(tester.widget<Icon>(find.byIcon(Icons.edit)).color, Palette.muted);
+    expect(
+      tester.widget<Text>(find.text('Journal')).style?.color,
+      Palette.muted,
+    );
   });
 
   test('every TypeStyle drives the wght axis of its bundled family', () {
@@ -59,10 +71,33 @@ void main() {
       'meta': TypeStyles.meta,
     };
     for (final entry in styles.entries) {
-      final style = entry.value;
-      expect(style.fontVariations, [
-        FontVariation('wght', (style.fontWeight ?? FontWeight.w400).value.toDouble()),
-      ], reason: entry.key);
+      expectWght(entry.value, entry.key);
     }
+  });
+
+  test('the theme text styles drive the wght axis too', () {
+    final text = editorialTheme.textTheme;
+    final styles = {
+      'displayLarge': text.displayLarge,
+      'displayMedium': text.displayMedium,
+      'displaySmall': text.displaySmall,
+      'headlineLarge': text.headlineLarge,
+      'headlineMedium': text.headlineMedium,
+      'headlineSmall': text.headlineSmall,
+      'titleLarge': text.titleLarge,
+      'titleMedium': text.titleMedium,
+      'titleSmall': text.titleSmall,
+      'bodyLarge': text.bodyLarge,
+      'bodyMedium': text.bodyMedium,
+      'bodySmall': text.bodySmall,
+      'labelLarge': text.labelLarge,
+      'labelMedium': text.labelMedium,
+      'labelSmall': text.labelSmall,
+    };
+    for (final entry in styles.entries) {
+      expectWght(entry.value, entry.key);
+    }
+    expectWght(text.labelLarge, 'labelLarge');
+    expectWght(text.bodyMedium, 'bodyMedium');
   });
 }
