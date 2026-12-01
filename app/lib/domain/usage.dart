@@ -12,14 +12,22 @@ class DayWindow {
     required this.localDateKey,
     required this.startUtc,
     required this.endUtc,
+    this.countFrom,
   }) {
     if (!startUtc.isUtc || !endUtc.isUtc || !startUtc.isBefore(endUtc)) {
       throw ArgumentError('Expected an ordered UTC window');
+    }
+    if (countFrom != null && !countFrom!.isUtc) {
+      throw ArgumentError('Expected a UTC cutoff');
     }
   }
   final String localDateKey;
   final DateTime startUtc;
   final DateTime endUtc;
+
+  /// R34: the instant this window counts from. The window stays the whole day so
+  /// the source can still corroborate the day's aggregate before clipping.
+  final DateTime? countFrom;
 }
 
 class UsageDay {

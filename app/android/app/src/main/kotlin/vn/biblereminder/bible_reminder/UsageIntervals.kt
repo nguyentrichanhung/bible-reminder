@@ -5,7 +5,24 @@ import kotlin.math.abs
 data class UsageEvent(val time: Long, val packageName: String, val activity: String, val resumed: Boolean)
 data class UsageResult(val status: String, val seconds: Long? = null)
 
-fun computeUsageDay(events: List<UsageEvent>, selected: String, start: Long, end: Long, statsMillis: Long?): UsageResult {
+/**
+ * The measured seconds for [selected] on the day [start]..[end]. The event total is
+ * corroborated against the whole day, because the daily aggregate covers the whole
+ * bucket; [countFrom] only clips what is credited, so the day a reader was switched
+ * on can keep the full-day corroboration and still count from the switch.
+ */
+fun computeUsageDay(events: List<UsageEvent>, selected: String, start: Long, end: Long, statsMillis: Long?, countFrom: Long? = null): UsageResult {
+    val total = activeMillis(events, selected, start, end)
+    // A large disagreement in either direction makes the event estimate unreliable.
+    if (statsMillis == null || statsMillis < 0 || abs(statsMillis - total) > 60000 || (total == 0L && statsMillis > 0)) {
+        return UsageResult("pending")
+    }
+    val from = if (countFrom == null) start else maxOf(start, countFrom)
+    val credited = if (from <= start) total else activeMillis(events, selected, from, end)
+    return UsageResult("measured", credited / 1000)
+}
+
+private fun activeMillis(events: List<UsageEvent>, selected: String, start: Long, end: Long): Long {
     val active = mutableMapOf<String, Long>()
     val lastEdge = mutableMapOf<String, Boolean>()
     val intervals = mutableListOf<Pair<Long, Long>>()
@@ -33,9 +50,5 @@ fun computeUsageDay(events: List<UsageEvent>, selected: String, start: Long, end
         coveredUntil = maxOf(coveredUntil, right)
     }
     total = total.coerceAtMost(end - start)
-    // A large disagreement in either direction makes the event estimate unreliable.
-    if (statsMillis == null || statsMillis < 0 || abs(statsMillis - total) > 60000 || (total == 0L && statsMillis > 0)) {
-        return UsageResult("pending")
-    }
-    return UsageResult("measured", total / 1000)
+    return total
 }

@@ -445,7 +445,7 @@ void main() {
     expect(second.askedKeys, isEmpty);
   });
 
-  test('a same-day reader switch starts the day at the switch', () async {
+  test('a same-day reader switch measures from the switch', () async {
     final first = RecordingSource(status: UsageStatus.pending);
     final second = RecordingSource(seconds: 120);
     final controller = controllerFor(
@@ -458,8 +458,9 @@ void main() {
 
     final window = second.windows.single;
     expect(window.localDateKey, '2026-12-01');
-    expect(window.startUtc, DateTime.utc(2026, 12, 1, 10));
+    expect(window.startUtc, DateTime.utc(2026, 12, 1));
     expect(window.endUtc, DateTime.utc(2026, 12, 2));
+    expect(window.countFrom, DateTime.utc(2026, 12, 1, 10));
   });
 
   test('without a stored switch time catch-up keeps whole days', () async {

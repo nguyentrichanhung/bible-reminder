@@ -27,6 +27,7 @@ class AndroidUsageSource implements UsageSource {
           'date': day.localDateKey,
           'startUtcMs': day.startUtc.millisecondsSinceEpoch,
           'endUtcMs': day.endUtc.millisecondsSinceEpoch,
+          'countFromMs': day.countFrom?.millisecondsSinceEpoch,
         },
       );
       if (result == null || result['date'] != day.localDateKey) {

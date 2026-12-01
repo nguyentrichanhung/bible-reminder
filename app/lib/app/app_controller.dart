@@ -205,21 +205,23 @@ class AppController extends ChangeNotifier {
       date = date.add(const Duration(days: 1))
     ) {
       if (request != _request) return null;
-      var windowStart = date.subtract(offset);
+      final windowStart = date.subtract(offset);
       final windowEnd = date.add(const Duration(days: 1)).subtract(offset);
+      DateTime? countFrom;
       if (readerSince != null) {
         // R28: a switch never measures reading from before it. Days that end
-        // before the switch are skipped, and the switch day starts at the switch
-        // instant. The max merge keeps the larger of the two readers' same-day
-        // values, so that day can undercount by up to the pre-switch minutes.
+        // before the switch are skipped, and the switch day counts from the
+        // switch instant. R34: the window stays the whole day, so the source can
+        // still corroborate the day's aggregate before it clips.
         if (!windowEnd.isAfter(readerSince)) continue;
-        if (windowStart.isBefore(readerSince)) windowStart = readerSince;
+        if (windowStart.isBefore(readerSince)) countFrom = readerSince;
       }
       final day = await coordinator.refresh(
         DayWindow(
           localDateKey: _dateKey(date),
           startUtc: windowStart,
           endUtc: windowEnd,
+          countFrom: countFrom,
         ),
         observedAt: instant,
         goalMinutes: goalMinutes,
