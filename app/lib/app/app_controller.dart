@@ -120,10 +120,17 @@ class AppController extends ChangeNotifier {
         for (final day in stored)
           if (day.localDateKey.compareTo(fromKey) >= 0) day.seconds!,
       ].fold(0, (sum, seconds) => sum + seconds);
+      // R27: the journal keeps today's stored measurement when today cannot
+      // be measured right now; only the Today card follows the live status.
+      final storedToday = stored
+          .where((day) => day.localDateKey == todayKey)
+          .firstOrNull;
       final history = [
         for (final day in stored)
           if (day.localDateKey != todayKey) day,
-        todayDay,
+        todayDay.status == UsageStatus.measured || storedToday == null
+            ? todayDay
+            : storedToday,
       ];
       final nextAlbum = await store.readAlbum();
       final nextMilestones = await store.readMilestones();
