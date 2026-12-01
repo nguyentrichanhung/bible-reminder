@@ -74,3 +74,5 @@ Same emulator (`emulator-5554`, Android 16 / API 36). This build: `cd app && flu
 Notes:
 - Today's month and year totals read `No data` when no stored measurement falls in the period, and `0 min` only for a measured total under a minute. Under R26 a stored measurement still counts even when today cannot be measured; R27 keeps it in the Journal while the Today card shows the live state instead of a figure. The Journal screenshots were refreshed after the goal-label fix (a6c7610), so `v1-journal-week.png` and `v1-journal-month.png` show the current layout.
 - The reminder cases use a 10-minute window because the alarm is inexact on purpose. `UNVERIFIED` on this pass: lock-screen delivery, the Settings usage-access toggle, and time-zone changes.
+
+- Reminder delivery after the final fixes (2026-12-02 01:27 KST, goal 20, nothing read today): notification posted (channel daily_reminder), lastFiredDate=2026-12-02 recorded, next alarm 2026-12-03 01:27. PASS.
