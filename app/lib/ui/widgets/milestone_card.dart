@@ -58,9 +58,9 @@ class MilestoneCard extends StatelessWidget {
       _state(picture),
       const SizedBox(height: 12),
       Text(picture.title, style: _titleStyle),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       Text(picture.verse, style: TypeStyles.verse),
-      const SizedBox(height: 6),
+      const SizedBox(height: 8),
       Text(picture.reference, style: TypeStyles.meta),
     ]);
   }
@@ -69,7 +69,7 @@ class MilestoneCard extends StatelessWidget {
     final set = paintingSets.firstWhere((set) => set.id == _value);
     return _column([
       Row(
-        spacing: 6,
+        spacing: 8,
         children: [
           for (final picture in set.pictures) Expanded(child: _state(picture)),
         ],
