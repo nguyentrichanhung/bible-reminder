@@ -349,6 +349,20 @@ void main() {
     expect(cont().onPressed, isNotNull);
   });
 
+  testWidgets('the picked reader is marked in black', (tester) async {
+    await pumpOnboarding(tester, existingGoal: true);
+    await tester.tap(find.text(gateway.label));
+    await tester.pumpAndSettle();
+
+    final tile = tester.widget<Container>(
+      find
+          .ancestor(of: find.text(gateway.label), matching: find.byType(Container))
+          .first,
+    );
+    final border = (tile.decoration! as BoxDecoration).border! as Border;
+    expect(border.top.color, Palette.ink);
+  });
+
   testWidgets('Not now still reaches the reminder step', (tester) async {
     await pumpOnboarding(tester, existingGoal: true);
     await tester.tap(find.text(gateway.label));

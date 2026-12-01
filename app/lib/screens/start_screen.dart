@@ -648,7 +648,7 @@ class _ReaderTile extends StatelessWidget {
             color: Palette.tile,
             borderRadius: _tileShape,
             border: Border.all(
-              color: selected ? Palette.ribbon : Palette.hairline,
+              color: selected ? Palette.ink : Palette.hairline,
             ),
           ),
           child: Row(
@@ -664,7 +664,7 @@ class _ReaderTile extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: selected ? Palette.ribbon : Palette.hairline,
+                    color: selected ? Palette.ink : Palette.hairline,
                     width: selected ? 5 : 1.5,
                   ),
                 ),

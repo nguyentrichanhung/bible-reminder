@@ -102,10 +102,10 @@ class _JournalScreenState extends State<JournalScreen> {
   }
 
   Widget _periods() => Container(
-    padding: const EdgeInsets.all(3),
-    decoration: BoxDecoration(
+    padding: const EdgeInsets.all(4),
+    decoration: ShapeDecoration(
+      shape: const StadiumBorder(),
       color: Palette.ink.withValues(alpha: 0.06),
-      borderRadius: BorderRadius.circular(12),
     ),
     child: Row(
       children: [
@@ -116,15 +116,15 @@ class _JournalScreenState extends State<JournalScreen> {
               selected: period == _period,
               child: InkWell(
                 onTap: () => setState(() => _period = period),
-                borderRadius: BorderRadius.circular(9),
+                customBorder: const StadiumBorder(),
                 child: Container(
                   height: 48,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
                     color: period == _period
                         ? Palette.ink
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
                   ),
                   child: Text(
                     S.periods[index],

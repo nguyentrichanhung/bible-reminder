@@ -75,7 +75,10 @@ Color? segmentColor(WidgetTester tester, String label) {
   final pill = tester.widget<Container>(
     find.ancestor(of: find.text(label), matching: find.byType(Container)).first,
   );
-  return (pill.decoration! as BoxDecoration).color;
+  final decoration = pill.decoration!;
+  return decoration is BoxDecoration
+      ? decoration.color
+      : (decoration as ShapeDecoration).color;
 }
 
 Finder ribbonShapes() => find.byWidgetPredicate((widget) {
@@ -349,6 +352,32 @@ void main() {
     await show(tester, anchor: DateTime.utc(2024, 3, 15), days: const []);
     expect(find.text(S.noData), findsNWidgets(8));
     expect(find.text(formatDuration(0)), findsNothing);
+  });
+
+  testWidgets('period segments are pills inside a pill on the spacing scale', (
+    tester,
+  ) async {
+    await show(tester, anchor: DateTime.utc(2024, 3, 15), days: _week);
+    final track = [
+      for (final element in find
+          .ancestor(
+            of: find.text(S.periods[0]),
+            matching: find.byType(Container),
+          )
+          .evaluate())
+        element.widget,
+    ].whereType<Container>().toList();
+    final decorations = [
+      for (final container in track)
+        if (container.decoration case final ShapeDecoration decoration)
+          decoration,
+    ];
+
+    expect(decorations, hasLength(2));
+    for (final decoration in decorations) {
+      expect(decoration.shape, isA<StadiumBorder>());
+    }
+    expect(track.last.padding, const EdgeInsets.all(4));
   });
 
   testWidgets('the selected period is a black pill with white text', (
