@@ -459,9 +459,10 @@ void main() {
     UsageDay day(String key) =>
         controller.days.firstWhere((entry) => entry.localDateKey == key);
     JournalBucket march1() => Journal.build(
-      JournalPeriod.day,
+      JournalPeriod.week,
       controller.anchor!,
       controller.days,
+      currentGoalMinutes: controller.goal!.minutes,
       reportingOffset: controller.reportingOffset,
     ).firstWhere((bucket) => bucket.start == DateTime.utc(2026, 3, 1));
     // The pending refresh keeps the early reading, which stays partial.

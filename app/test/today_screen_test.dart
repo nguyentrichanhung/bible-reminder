@@ -12,6 +12,7 @@ import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
 import 'package:bible_reminder/screens/album_screen.dart';
+import 'package:bible_reminder/screens/journal_screen.dart';
 import 'package:bible_reminder/screens/start_screen.dart';
 import 'package:bible_reminder/screens/today_screen.dart';
 import 'package:bible_reminder/ui/format.dart';
@@ -46,9 +47,6 @@ class FakeSource implements UsageSource {
     );
   }
 }
-
-// The journal screen and its copy are rewritten in Task 10.
-const rewrittenInTask10 = true;
 
 /// Delays `markMilestonesSeen` so a test can see what happens while the write
 /// is still in flight.
@@ -485,15 +483,40 @@ void main() {
     },
   );
 
-  testWidgets(
-    'shell hands the day list to the journal',
-    skip: rewrittenInTask10,
-    (tester) async {
-      await show(tester, FakeSource(UsageStatus.measured, 720));
-      await tester.tap(find.text('Xem biểu đồ'));
-      await tester.pumpAndSettle();
-      expect(find.text('Chi tiết'), findsOneWidget);
-      expect(find.textContaining('12 phút'), findsOneWidget);
-    },
-  );
+  testWidgets('shell hands the day list to the journal', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 20 * 60));
+    await tester.tap(find.text(S.tabs[1]).last);
+    await tester.pumpAndSettle();
+    expect(find.byType(JournalScreen), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(JournalScreen),
+        matching: find.text(S.today),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining(S.reachedOn(1)), findsOneWidget);
+  });
+
+  testWidgets('the shell and journal fit a small screen at double text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final semantics = tester.ensureSemantics();
+
+    await show(tester, FakeSource(UsageStatus.measured, 12 * 60));
+    await tester.tap(find.text(S.tabs[1]).last);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.noData), findsNWidgets(6));
+    final week = find.bySemanticsLabel(S.periods[0]);
+    expect(week, findsOneWidget);
+    expect(tester.getSize(week).height, greaterThanOrEqualTo(48));
+    semantics.dispose();
+  });
 }

@@ -208,6 +208,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         1 => JournalScreen(
           anchor: controller.anchor ?? DateTime.now(),
           days: controller.days,
+          goalMinutes: controller.goal?.minutes ?? 0,
           reportingOffset: controller.reportingOffset,
         ),
         2 => AlbumScreen(

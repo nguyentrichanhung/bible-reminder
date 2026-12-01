@@ -1,145 +1,217 @@
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:bible_reminder/domain/journal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/screens/journal_screen.dart';
+import 'package:bible_reminder/ui/editorial_theme.dart';
+import 'package:bible_reminder/ui/format.dart';
+import 'package:bible_reminder/ui/strings.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
-UsageDay measured(String date, int seconds) => UsageDay(
-  localDateKey: date,
-  status: UsageStatus.measured,
-  seconds: seconds,
-  observedAt: DateTime.utc(2024, 3, 1),
+/// A fully measured day unless [observedAt] says it was read before its end.
+UsageDay day(String key, int seconds, {int? goalMinutes, DateTime? observedAt}) =>
+    UsageDay(
+      localDateKey: key,
+      status: UsageStatus.measured,
+      seconds: seconds,
+      observedAt: observedAt ?? DateTime.utc(2030),
+      goalMinutes: goalMinutes,
+    );
+
+/// A week ending 15 March 2024: 3 days at goal, one partial, one missing.
+final _week = [
+  day('2024-03-09', 25 * 60),
+  day('2024-03-10', 10 * 60),
+  day('2024-03-12', 30 * 60),
+  day(
+    '2024-03-13',
+    15 * 60,
+    observedAt: DateTime.utc(2024, 3, 13, 10),
+  ),
+  day('2024-03-14', 5 * 60),
+  day('2024-03-15', 20 * 60),
+];
+
+Future<void> show(
+  WidgetTester tester, {
+  required DateTime anchor,
+  required List<UsageDay> days,
+  int goalMinutes = 20,
+}) => tester.pumpWidget(
+  MaterialApp(
+    theme: editorialTheme,
+    home: Scaffold(
+      body: JournalScreen(
+        anchor: anchor,
+        days: days,
+        goalMinutes: goalMinutes,
+      ),
+    ),
+  ),
 );
 
-void main() {
-  test('calendar periods and missing versus measured zero', () {
-    final days = [
-      measured('2024-02-27', 0),
-      measured('2024-02-28', 120),
-      UsageDay(localDateKey: '2024-02-29', status: UsageStatus.reportOnly),
-    ];
-    final week = Journal.build(JournalPeriod.day, DateTime(2024, 2, 29), days);
-    expect(week.length, 7);
-    expect(week.first.fullLabel, '23/2/2024');
-    expect(week[4].seconds, 0);
-    expect(week[4].measuredDays, 1);
-    expect(week[4].missingDays, 0);
-    expect(week[6].seconds, isNull);
-    expect(week[6].measuredDays, 0);
-    expect(week[6].missingDays, 1);
-    for (final entry in <DateTime, int>{
-      DateTime(2023, 2, 15): 28,
-      DateTime(2024, 2, 15): 29,
-      DateTime(2024, 4, 15): 30,
-      DateTime(2024, 5, 15): 31,
-    }.entries) {
-      expect(
-        Journal.build(JournalPeriod.month, entry.key, []).length,
-        entry.value,
-      );
-    }
-    final year = Journal.build(JournalPeriod.year, DateTime(2024, 2, 29), days);
-    expect(year.length, 12);
-    expect(year[1].seconds, 120);
-    expect(year[1].measuredDays, 2);
-    expect(year[1].missingDays, 27);
-    expect(year[1].fullLabel, 'Tháng 2/2024');
-    expect(year[2].seconds, isNull);
-  });
+Finder filledCircles() => find.byWidgetPredicate((widget) {
+  if (widget is! Container) return false;
+  final decoration = widget.decoration;
+  return decoration is BoxDecoration &&
+      decoration.shape == BoxShape.circle &&
+      decoration.color == Palette.ink;
+});
 
-  testWidgets('full month and partial month disclose completeness', (
+Finder rings() => find.byWidgetPredicate((widget) {
+  if (widget is! Container) return false;
+  final decoration = widget.decoration;
+  return decoration is BoxDecoration &&
+      decoration.shape == BoxShape.circle &&
+      decoration.color == null &&
+      decoration.border is Border;
+});
+
+Finder ribbonShapes() => find.byWidgetPredicate((widget) {
+  if (widget is! Container) return false;
+  final decoration = widget.decoration;
+  return decoration is BoxDecoration && decoration.color == Palette.ribbon;
+});
+
+void main() {
+  testWidgets('week caption counts reached days and lists newest first', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    final january = [
-      for (var day = 1; day <= 31; day++)
-        measured('2024-01-${day.toString().padLeft(2, '0')}', 60),
-    ];
-    final buckets = Journal.build(JournalPeriod.year, DateTime(2024, 2, 29), [
-      ...january,
-      measured('2024-02-28', 120),
-    ]);
-    expect(buckets.first.measuredDays, 31);
-    expect(buckets.first.missingDays, 0);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: JournalScreen(
-            anchor: DateTime(2024, 2, 29),
-            days: [...january, measured('2024-02-28', 120)],
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Năm'));
-    await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Tháng 1/2024: 31 phút'), findsOneWidget);
-    expect(find.text('31 phút'), findsOneWidget);
+    await show(tester, anchor: DateTime.utc(2024, 3, 15), days: _week);
+
+    expect(find.text(S.periods[0]), findsOneWidget);
+    expect(find.text(formatDuration(105 * 60)), findsOneWidget);
     expect(
-      find.bySemanticsLabel('Tháng 2/2024: 2 phút · thiếu 28 ngày'),
+      find.text('Mar 9 – Mar 15 · ${S.reachedOn(3)}'),
       findsOneWidget,
     );
-    expect(find.text('2 phút · thiếu 28 ngày'), findsOneWidget);
+
+    expect(find.text(S.today), findsOneWidget);
+    expect(find.text('Thu, Mar 14'), findsOneWidget);
+    expect(find.text('15 min · ${S.partial}'), findsOneWidget);
+    expect(find.text(S.noData), findsOneWidget);
+
+    final today = tester.getTopLeft(find.text(S.today)).dy;
+    final earlier = tester.getTopLeft(find.text('Thu, Mar 14')).dy;
+    expect(today, lessThan(earlier));
+  });
+
+  testWidgets('chart opens on the week and keeps today on screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+    await show(
+      tester,
+      anchor: DateTime.utc(2026, 12, 1),
+      days: [
+        day('2026-11-26', 12 * 60),
+        day('2026-11-27', 25 * 60),
+        day('2026-12-01', 14 * 60),
+      ],
+    );
+
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable &&
+            (widget.axisDirection == AxisDirection.left ||
+                widget.axisDirection == AxisDirection.right),
+      ),
+      findsNothing,
+    );
+
+    final today = tester.getRect(
+      find.bySemanticsLabel(
+        '${shortDate(DateTime.utc(2026, 12, 1))}: ${formatDuration(14 * 60)}',
+      ),
+    );
+    expect(today.left, greaterThanOrEqualTo(0));
+    expect(today.right, lessThanOrEqualTo(390));
+    expect(today.bottom, lessThanOrEqualTo(844));
+    expect(
+      tester
+          .getRect(
+            find.bySemanticsLabel(
+              '${shortDate(DateTime.utc(2026, 11, 26))}: '
+              '${formatDuration(12 * 60)}',
+            ),
+          )
+          .left,
+      lessThan(today.left),
+    );
     semantics.dispose();
   });
 
-  testWidgets(
-    'chart, table, elapsed total and accessible labels at 320 with large text',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final semantics = tester.ensureSemantics();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(
-              size: Size(320, 800),
-              textScaler: TextScaler.linear(1.5),
-            ),
-            child: Scaffold(
-              body: JournalScreen(
-                anchor: DateTime(2024, 2, 29),
-                days: [measured('2024-02-28', 120), measured('2024-02-29', 0)],
-              ),
-            ),
-          ),
-        ),
-      );
-      expect(find.textContaining('tính đến hôm nay'), findsOneWidget);
-      expect(find.textContaining('thiếu 5 ngày'), findsOneWidget);
-      expect(find.bySemanticsLabel('28/2/2024: 2 phút'), findsOneWidget);
-      expect(find.bySemanticsLabel('29/2/2024: 0 phút'), findsOneWidget);
+  testWidgets('month calendar marks reached, ring and plain days', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      anchor: DateTime.utc(2026, 3, 15),
+      days: [
+        day('2026-03-02', 30 * 60),
+        day('2026-03-03', 5 * 60),
+        day('2026-03-04', 30 * 60, goalMinutes: 40),
+      ],
+    );
+    await tester.tap(find.text(S.periods[1]));
+    await tester.pumpAndSettle();
+
+    expect(find.text(formatDuration(65 * 60)), findsOneWidget);
+    expect(
+      find.text('${S.soFar(monthName(3))} · ${S.reachedOn(1)}'),
+      findsOneWidget,
+    );
+    expect(filledCircles(), findsOneWidget);
+    // 3 and 4 March were measured but the goal was not reached: one at the
+    // current goal, one at its own 40 min goal.
+    expect(rings(), findsNWidgets(2));
+    expect(find.text('10'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('15')).style?.color, Palette.ribbon);
+    expect(find.text(S.legend), findsOneWidget);
+  });
+
+  testWidgets('year has 12 bars and the current month is red', (tester) async {
+    await show(
+      tester,
+      anchor: DateTime.utc(2026, 3, 15),
+      days: [
+        day('2026-01-10', 5 * 60),
+        day('2026-02-02', 30 * 60),
+        day('2026-03-02', 30 * 60),
+      ],
+    );
+    await tester.tap(find.text(S.periods[2]));
+    await tester.pumpAndSettle();
+
+    final semantics = tester.ensureSemantics();
+    for (var month = 1; month <= 12; month++) {
       expect(
-        find.bySemanticsLabel('27/2/2024: chưa có dữ liệu'),
+        find.bySemanticsLabel(RegExp('^${monthName(month)} 2026: ')),
         findsOneWidget,
       );
-      await tester.scrollUntilVisible(
-        find.text('28/2/2024'),
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('28/2/2024'), findsOneWidget);
-      expect(find.text('2 phút'), findsWidgets);
-      expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(
-        find.text('Ngày'),
-        -300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(find.text('Tháng'));
-      await tester.pumpAndSettle();
-      expect(find.bySemanticsLabel('29/2/2024: 0 phút'), findsOneWidget);
-      await tester.tap(find.text('Năm'));
-      await tester.pumpAndSettle();
-      expect(
-        find.bySemanticsLabel('Tháng 2/2024: 2 phút · thiếu 27 ngày'),
-        findsOneWidget,
-      );
-      expect(find.text('2 phút · thiếu 27 ngày'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      semantics.dispose();
-    },
-  );
+    }
+    expect(
+      find.bySemanticsLabel('${monthName(3)} 2026: ${formatDuration(30 * 60)}'),
+      findsOneWidget,
+    );
+    expect(ribbonShapes(), findsOneWidget);
+    expect(find.text('J'), findsNWidgets(3));
+    expect(find.text('D'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('period pills keep 48dp targets and semantic labels', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await show(tester, anchor: DateTime.utc(2024, 3, 15), days: _week);
+    for (final label in S.periods) {
+      final target = find.bySemanticsLabel(label);
+      expect(target, findsOneWidget);
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+    }
+    semantics.dispose();
+  });
 }

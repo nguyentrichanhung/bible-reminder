@@ -47,6 +47,7 @@ abstract final class S {
   // Journal
   static const periods = ['Week', 'Month', 'Year'];
   static String reachedOn(int n) => 'goal reached on ${days(n)}';
+  static String goalMinutes(int m) => '$m min';
   static String soFar(String period) => '$period so far';
   static const legend =
       'Filled = goal reached · ring = some reading · plain = no data';

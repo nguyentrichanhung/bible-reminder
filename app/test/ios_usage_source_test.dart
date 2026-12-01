@@ -102,16 +102,9 @@ void main() {
         expect(find.text(formatDuration(0)), findsNWidgets(2));
         await tester.tap(find.text(S.tabs[1]).last);
         await tester.pumpAndSettle();
-        expect(
-          find.text(
-            reportOnly
-                ? 'Số liệu chỉ có trong báo cáo Apple Screen Time.'
-                : '1/1/2026: Không thể đo.',
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('0 phút'), findsNothing);
-        await tester.tap(find.text('Album'));
+        expect(find.text(S.noData), findsNWidgets(7));
+        expect(find.text(formatDuration(0)), findsOneWidget);
+        await tester.tap(find.text(S.tabs[2]).last);
         await tester.pumpAndSettle();
         expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
         expect(
