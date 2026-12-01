@@ -55,6 +55,27 @@ class ReminderLogicTest {
         assertEquals(secondHalfPastTwo, ReminderLogic.nextTrigger(firstHalfPastTwo + 30 * 60_000, 2, 30, berlin))
     }
 
+    @Test fun anOpenFirstOffsetInTheAutumnOverlapIsDueNow() {
+        // 00:31Z is inside the window of the first 02:30 (00:30Z) and the local date
+        // has not been delivered, so the reminder is due now, not at 01:30Z.
+        val now = Instant.parse("2026-10-25T00:31:00Z").toEpochMilli()
+        assertEquals(now, ReminderLogic.nextTrigger(now, 2, 30, berlin))
+    }
+
+    @Test fun aClaimedOverlapDateMovesToTheNextDay() {
+        val now = Instant.parse("2026-10-25T00:31:00Z").toEpochMilli()
+        val next = ReminderLogic.nextTrigger(now, 2, 30, berlin, "2026-10-25")
+        assertEquals(
+            LocalDateTime.of(2026, 10, 26, 2, 30),
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(next), berlin),
+        )
+    }
+
+    @Test fun aClaimedDateGivesNoNotification() {
+        assertFalse(ReminderLogic.shouldFireOn("2026-10-25", "2026-10-25"))
+        assertTrue(ReminderLogic.shouldFireOn(null, "2026-10-25"))
+    }
+
     @Test fun shouldNotifyOnlyBelowTheGoal() {
         assertFalse(ReminderLogic.shouldNotify(1200, 20))
         assertTrue(ReminderLogic.shouldNotify(null, 20))

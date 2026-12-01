@@ -26,10 +26,10 @@ object ReminderLogic {
 
     /**
      * The next instant the reminder is due: the local [hour]:[minute] on the
-     * first date that is not [lastFiredDate]. A time that has just passed is
-     * still due while its 10-minute window is open, so opening the app at 07:03
-     * does not lose today's 07:00 reminder; in an autumn overlap both offsets
-     * are candidates, but only for one local date.
+     * first date that is not [lastFiredDate]. An occurrence whose 10-minute
+     * window still contains [nowMillis] is due now, even when a later offset of
+     * the same autumn overlap is already ahead of it; otherwise the next future
+     * occurrence wins. Only one occurrence fires per local date.
      */
     fun nextTrigger(
         nowMillis: Long,
@@ -49,8 +49,9 @@ object ReminderLogic {
                 } else {
                     offsets.map { local.toInstant(it) }
                 }
+                // An open window wins over a later candidate of the same date.
+                if (candidates.any { !it.isBefore(now.minusMillis(WINDOW_MILLIS)) && !it.isAfter(now) }) return nowMillis
                 candidates.filter { it.isAfter(now) }.minOrNull()?.let { return it.toEpochMilli() }
-                if (candidates.any { !it.isBefore(now.minusMillis(WINDOW_MILLIS)) }) return nowMillis
             }
             date = date.plusDays(1)
         }
@@ -62,6 +63,10 @@ object ReminderLogic {
 
     fun shouldNotify(seconds: Long?, goalMinutes: Int): Boolean =
         seconds == null || seconds < goalMinutes * 60L
+
+    /** R31: each local date notifies once, so a date already claimed is done. */
+    fun shouldFireOn(lastFiredDate: String?, today: String): Boolean =
+        lastFiredDate != today
 
     /**
      * Today's credit for the notification: the merged stored value and a fresh
@@ -258,9 +263,9 @@ class ReminderReceiver : BroadcastReceiver() {
         if (!prefs.getBoolean("enabled", false)) return
         // R31: record the delivery first, so reopening the app (or a second alarm
         // in an autumn overlap) never fires the same local day twice.
-        prefs.edit()
-            .putString("lastFiredDate", LocalDate.now(ZoneId.systemDefault()).toString())
-            .apply()
+        val today = LocalDate.now(ZoneId.systemDefault()).toString()
+        if (!ReminderLogic.shouldFireOn(prefs.getString("lastFiredDate", null), today)) return
+        prefs.edit().putString("lastFiredDate", today).apply()
         val packageName = prefs.getString("package", null)
         val goalMinutes = prefs.getInt("goalMinutes", 0)
         val offsetSeconds = prefs.getInt("offsetSeconds", 0)
