@@ -102,7 +102,7 @@ void main() {
         expect(find.text(S.noData), findsNWidgets(2));
         await tester.tap(find.text(S.tabs[1]).last);
         await tester.pumpAndSettle();
-        expect(find.text(S.noData), findsNWidgets(8));
+        expect(find.text(S.noData), findsOneWidget);
         await tester.tap(find.text(S.tabs[2]).last);
         await tester.pumpAndSettle();
         expect(find.text(S.reportOnly), findsOneWidget);

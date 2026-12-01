@@ -508,7 +508,7 @@ void main() {
     },
   );
 
-  testWidgets('shell hands the day list to the journal', (tester) async {
+  testWidgets('shell hands the measured days to the journal', (tester) async {
     await show(tester, FakeSource(UsageStatus.measured, 20 * 60));
     await tester.tap(find.text(S.tabs[1]).last);
     await tester.pumpAndSettle();
@@ -518,7 +518,8 @@ void main() {
         of: find.byType(JournalScreen),
         matching: find.text(formatDuration(20 * 60)),
       ),
-      findsOneWidget,
+      // The week total and the goal-line label both read 20 min.
+      findsNWidgets(2),
     );
     expect(find.textContaining(S.reachedOn(1)), findsOneWidget);
   });
