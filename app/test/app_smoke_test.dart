@@ -56,18 +56,18 @@ void main() {
     expect(find.text('Thiết lập mục tiêu'), findsNothing);
     expect(attempts, 1);
   });
-  testWidgets('first launch shows goal setup', (tester) async {
+  testWidgets('first launch shows the start screen', (tester) async {
     final app = controller();
     await tester.runAsync(() async {
       await tester.pumpWidget(MyApp(controller: app));
       await app.load();
     });
     await tester.pumpAndSettle();
-    expect(find.text('Thiết lập mục tiêu'), findsOneWidget);
-    expect(find.text('Tiếp tục'), findsOneWidget);
+    expect(find.text(S.goalTitle), findsOneWidget);
+    expect(find.text(S.cont), findsOneWidget);
   });
   testWidgets(
-    'saving the first goal completes onboarding and shows the shell',
+    'saving the first goal keeps onboarding open at the reader step',
     (tester) async {
       final app = controller();
       await tester.runAsync(() async {
@@ -77,18 +77,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
         await tester.enterText(find.byType(TextField), '20');
-        await tester.tap(find.text('Tiếp tục'));
+        await tester.tap(find.text(S.cont));
         // The save writes to a real store, so let its futures complete off the
         // fake-async zone.
-        for (var waits = 0; waits < 100 && !app.onboardingDone; waits++) {
+        for (var waits = 0; waits < 100 && app.goal == null; waits++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
           await tester.pump();
         }
       });
       await tester.pumpAndSettle();
-      expect(app.onboardingDone, isTrue);
-      expect(find.text('Mục tiêu: 20 phút'), findsOneWidget);
-      expect(find.text(S.tabs.first), findsWidgets);
+      expect(app.goal?.minutes, 20);
+      expect(find.text(S.readerTitle), findsOneWidget);
+      expect(find.text(S.tabs.first), findsNothing);
     },
   );
   testWidgets('the production controller carries the reminder channel', (

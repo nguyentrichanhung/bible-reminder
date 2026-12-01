@@ -72,6 +72,10 @@ abstract final class TypeStyles {
       );
 }
 
+/// Buttons read as interface text at weight 500; M3's labelLarge carries no
+/// weight of its own.
+final _buttonText = TypeStyles.weighted(TypeStyles.body, FontWeight.w500);
+
 final _baseTheme = ThemeData(
   useMaterial3: true,
   fontFamily: 'InterTight',
@@ -119,6 +123,7 @@ final _baseTheme = ThemeData(
       backgroundColor: Palette.ink,
       foregroundColor: Colors.white,
       minimumSize: const Size(64, 48),
+      textStyle: _buttonText,
       shape: const StadiumBorder(),
     ),
   ),
@@ -128,11 +133,15 @@ final _baseTheme = ThemeData(
       foregroundColor: Palette.ink,
       side: const BorderSide(color: Palette.hairline),
       minimumSize: const Size(48, 48),
+      textStyle: _buttonText,
       shape: const StadiumBorder(),
     ),
   ),
   textButtonTheme: TextButtonThemeData(
-    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+    style: TextButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      textStyle: _buttonText,
+    ),
   ),
   navigationBarTheme: NavigationBarThemeData(
     elevation: 0,

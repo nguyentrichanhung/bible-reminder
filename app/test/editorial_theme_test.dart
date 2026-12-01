@@ -60,6 +60,19 @@ void main() {
     );
   });
 
+  test('button labels render at weight 500', () {
+    final labels = [
+      editorialTheme.filledButtonTheme.style?.textStyle,
+      editorialTheme.outlinedButtonTheme.style?.textStyle,
+      editorialTheme.textButtonTheme.style?.textStyle,
+    ];
+    for (final label in labels) {
+      final style = label?.resolve(const {});
+      expect(style?.fontWeight, FontWeight.w500);
+      expect(style?.fontVariations, [const FontVariation('wght', 500)]);
+    }
+  });
+
   test('every TypeStyle drives the wght axis of its bundled family', () {
     final styles = {
       'title': TypeStyles.title,

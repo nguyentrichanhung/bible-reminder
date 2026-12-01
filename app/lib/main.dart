@@ -7,8 +7,8 @@ import 'data/reminder_channel.dart';
 import 'data/usage_source_factory.dart';
 import 'screens/album_screen.dart';
 import 'screens/community_screen.dart';
-import 'screens/goal_setup_screen.dart';
 import 'screens/journal_screen.dart';
+import 'screens/start_screen.dart';
 import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
 import 'ui/format.dart';
@@ -106,15 +106,25 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   Widget _content(AppController controller) {
     final goal = controller.goal;
-    if (goal == null || !controller.onboardingDone || _editing) {
-      return GoalSetupScreen(
-        initialGoal: goal,
-        onSave: (value) async {
-          await controller.saveGoal(value);
-          await controller.completeOnboarding();
-          if (mounted) setState(() => _editing = false);
-        },
-        onCancel: goal == null ? null : () => setState(() => _editing = false),
+    if (goal == null || !controller.onboardingDone) {
+      return StartScreen(controller: controller);
+    }
+    if (_editing) {
+      return Scaffold(
+        appBar: AppBar(title: const Text(S.dailyGoal)),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: GoalPicker(
+              initial: goal.minutes,
+              actionLabel: S.save,
+              onDone: (value) {
+                controller.saveGoal(value);
+                setState(() => _editing = false);
+              },
+            ),
+          ),
+        ),
       );
     }
     return Scaffold(
