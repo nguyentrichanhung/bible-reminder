@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 
-import 'data/android_usage_source.dart';
 import 'data/goal_store.dart';
 import 'data/ios_usage_source.dart';
 import 'data/local_store.dart';
@@ -35,9 +34,7 @@ Future<void> startApp(Future<GoalStore> Function() openStore) async {
             child: Center(
               child: Padding(
                 padding: EdgeInsets.all(16),
-                child: Text(
-                  'Không thể mở dữ liệu trên máy này.',
-                ),
+                child: Text('Không thể mở dữ liệu trên máy này.'),
               ),
             ),
           ),
@@ -101,13 +98,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final source =
           widget.usageSource ??
           createUsageSource(platform: defaultTargetPlatform, readerPackage: '');
-      _coordinator = RefreshCoordinator(
-        source: source,
-        store: store,
-        sourceKey: source is AndroidUsageSource
-            ? source.readerPackage
-            : 'platform',
-      );
+      _coordinator = RefreshCoordinator(source: source, store: store);
     }
     WidgetsBinding.instance.addObserver(this);
     _startRefresh();
@@ -148,6 +139,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     });
     final coordinator = _coordinator;
     try {
+      final goal = _goal ?? await _initialGoal;
+      if (goal == null) return;
       final offset = coordinator == null
           ? deviceOffset
           : await coordinator.store.reportingOffset(deviceOffset);
@@ -156,29 +149,30 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final end = DateTime.utc(now.year, now.month, now.day + 1);
       key = _key(start);
       final yesterday = DateTime.utc(now.year, now.month, now.day - 1);
-      Future<UsageDay> measure(DateTime from, DateTime until) =>
-          coordinator!.refresh(
-            DayWindow(
-              localDateKey: _key(from),
-              startUtc: from.subtract(offset),
-              endUtc: until.subtract(offset),
-            ),
-            observedAt: instant,
-          );
+      Future<UsageDay> measure(
+        DateTime from,
+        DateTime until, {
+        required bool isToday,
+      }) => coordinator!.refresh(
+        DayWindow(
+          localDateKey: _key(from),
+          startUtc: from.subtract(offset),
+          endUtc: until.subtract(offset),
+        ),
+        observedAt: instant,
+        goalMinutes: goal.minutes,
+        isToday: isToday,
+      );
       final usage = coordinator == null
           ? UsageDay(localDateKey: key, status: UsageStatus.unavailable)
           : (await Future.wait([
-              measure(yesterday, start),
-              measure(start, end),
+              measure(yesterday, start, isToday: false),
+              measure(start, end, isToday: true),
             ])).last;
       Future<String> total(DateTime first) async {
         final days = coordinator == null
             ? <UsageDay>[]
-            : await coordinator.store.readDays(
-                coordinator.sourceKey,
-                _key(first),
-                _key(end),
-              );
+            : await coordinator.store.readDays(_key(first), _key(end));
         final valid = days
             .where(
               (day) =>
@@ -200,7 +194,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
       final album = coordinator == null
           ? Album.evaluate(0, {})
-          : await coordinator.store.readAlbum(coordinator.sourceKey);
+          : await coordinator.store.readAlbum();
       final month = await total(DateTime.utc(now.year, now.month));
       final yearStart = DateTime.utc(now.year);
       final year = await total(yearStart);
@@ -208,7 +202,6 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final journalDays = coordinator == null
           ? <UsageDay>[]
           : await coordinator.store.readDays(
-              coordinator.sourceKey,
               _key(weekStart.isBefore(yearStart) ? weekStart : yearStart),
               _key(end),
             );
@@ -264,6 +257,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                   _goal = value;
                   _editing = false;
                 });
+                _startRefresh();
               }
             },
             onCancel: goal == null

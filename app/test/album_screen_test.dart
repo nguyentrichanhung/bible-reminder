@@ -46,12 +46,14 @@ void main() {
         );
         await store.save(Goal.parse('15')!);
         await store.upsertMeasuredDay(
-          'platform',
           UsageDay(
             localDateKey: '2025-12-31',
             status: UsageStatus.measured,
             seconds: 450,
           ),
+          goalMinutes: 15,
+          isToday: false,
+          now: DateTime.utc(2025, 12, 31),
         );
       });
       addTearDown(() async {
@@ -137,11 +139,9 @@ void main() {
           expect(find.text('Đã hoàn tất 0/3 tranh'), findsOneWidget);
           expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
           final days = await tester.runAsync(
-            () => store.readDays('platform', '2026-01-01', '2026-01-02'),
+            () => store.readDays('2026-01-01', '2026-01-02'),
           );
-          final album = await tester.runAsync(
-            () => store.readAlbum('platform'),
-          );
+          final album = await tester.runAsync(() => store.readAlbum());
           final unlocked = await tester.runAsync(store.readUnlockedPieces);
           expect(days, isEmpty);
           expect(album!.unlockedPieceIds, isEmpty);

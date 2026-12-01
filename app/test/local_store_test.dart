@@ -22,6 +22,8 @@ void main() {
   sqfliteFfiInit();
   late Directory directory;
   late LocalStore store;
+  final t0 = DateTime.utc(2026, 11, 28, 12);
+  final t1 = DateTime.utc(2026, 11, 29);
   UsageDay measured(String date, int seconds) => UsageDay(
     localDateKey: date,
     status: UsageStatus.measured,
@@ -39,56 +41,193 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  test('v1 upgrade preserves legacy dates, values and unlocks until a fresh upsert', () async {
-    final path = '${directory.path}/legacy.db';
+  test('upsert keeps the larger seconds for a date', () async {
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 1500),
+      goalMinutes: 20,
+      isToday: false,
+      now: t0,
+    );
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 300),
+      goalMinutes: 20,
+      isToday: false,
+      now: t1,
+    );
+    expect(
+      (await store.readDays('2026-11-28', '2026-11-29')).single.seconds,
+      1500,
+    );
+  });
+  test('goal_minutes is fixed for past days', () async {
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 900),
+      goalMinutes: 15,
+      isToday: true,
+      now: t0,
+    );
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 1000),
+      goalMinutes: 30,
+      isToday: false,
+      now: t1,
+    );
+    expect(
+      (await store.readDays('2026-11-28', '2026-11-29')).single.goalMinutes,
+      15,
+    );
+  });
+  test('today takes the new goal', () async {
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 900),
+      goalMinutes: 15,
+      isToday: true,
+      now: t0,
+    );
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 1000),
+      goalMinutes: 30,
+      isToday: true,
+      now: t1,
+    );
+    final day = (await store.readDays('2026-11-28', '2026-11-29')).single;
+    expect(day.goalMinutes, 30);
+    expect(day.seconds, 1000);
+  });
+  test('non-measured days are never stored', () async {
+    for (final status in UsageStatus.values.where(
+      (s) => s != UsageStatus.measured,
+    )) {
+      await store.upsertMeasuredDay(
+        UsageDay(localDateKey: '2026-11-28', status: status),
+        goalMinutes: 20,
+        isToday: false,
+        now: t0,
+      );
+    }
+    expect(await store.readDays('2026-11-28', '2026-11-29'), isEmpty);
+  });
+  test('a new database records today as the install date', () async {
+    final now = DateTime.now();
+    final key =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    expect(await store.readSetting(Setting.installDate), key);
+  });
+  test('settings round-trip and delete', () async {
+    await store.writeSetting('x', 'value');
+    expect(await store.readSetting('x'), 'value');
+    await store.writeSetting('x', null);
+    expect(await store.readSetting('x'), isNull);
+  });
+  test('goal days use each day\'s stored goal', () async {
+    await store.save(Goal.parse('20')!);
+    await store.upsertMeasuredDay(
+      measured('2026-11-27', 900),
+      goalMinutes: 15,
+      isToday: false,
+      now: t0,
+    );
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 900),
+      goalMinutes: 30,
+      isToday: false,
+      now: t1,
+    );
+    expect(await store.goalDays(), 1);
+  });
+  test(
+    'v1 database upgrades without losing measured days, goal or unlocks',
+    () async {
+      final path = '${directory.path}/legacy.db';
+      final legacy = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(version: 1),
+      );
+      await legacy.execute(
+        'CREATE TABLE goal (id INTEGER PRIMARY KEY, minutes INTEGER NOT NULL)',
+      );
+      await legacy.execute(
+        'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (source_key, local_date_key))',
+      );
+      await legacy.execute(
+        'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
+      );
+      await legacy.execute(
+        "INSERT INTO usage_days VALUES ('a', '2026-11-30', 900)",
+      );
+      await legacy.execute("INSERT INTO unlocked_pieces VALUES ('seed-1')");
+      await legacy.execute('INSERT INTO goal VALUES (1, 42)');
+      await legacy.close();
+      await store.close();
+      store = await LocalStore.open(
+        databaseFactory: databaseFactoryFfi,
+        path: path,
+      );
+      final original = (await store.readDays(
+        '2026-11-29',
+        '2026-12-02',
+      )).single;
+      expect(original.localDateKey, '2026-11-30');
+      expect(original.seconds, 900);
+      expect(original.observedAt, isNull);
+      expect(original.goalMinutes, 42);
+      expect((await store.load())!.minutes, 42);
+      expect(await store.readUnlockedPieces(), {'seed-1'});
+
+      await store.upsertMeasuredDay(
+        measured('2026-11-30', 720),
+        goalMinutes: 42,
+        isToday: false,
+        now: DateTime.utc(2026, 12, 1),
+      );
+      final replacement = (await store.readDays(
+        '2026-11-29',
+        '2026-12-02',
+      )).single;
+      expect(replacement.seconds, 900);
+      expect(replacement.observedAt, isNull);
+      expect(await store.readUnlockedPieces(), {'seed-1'});
+    },
+  );
+  test('v3 database upgrades to one combined history', () async {
+    final path = '${directory.path}/v3.db';
     final legacy = await databaseFactoryFfi.openDatabase(
       path,
-      options: OpenDatabaseOptions(version: 1),
+      options: OpenDatabaseOptions(version: 3),
     );
     await legacy.execute(
-      'CREATE TABLE goal (id INTEGER PRIMARY KEY, minutes INTEGER NOT NULL)',
+      'CREATE TABLE goal (id INTEGER PRIMARY KEY CHECK (id = 1), minutes INTEGER NOT NULL)',
     );
     await legacy.execute(
-      'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY (source_key, local_date_key))',
+      'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, observed_at INTEGER, PRIMARY KEY (source_key, local_date_key))',
     );
     await legacy.execute(
       'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
     );
     await legacy.execute(
-      "INSERT INTO usage_days VALUES ('a', '2026-11-30', 900)",
+      'CREATE TABLE reporting_offset (id INTEGER PRIMARY KEY CHECK (id = 1), seconds INTEGER NOT NULL)',
+    );
+    await legacy.execute(
+      "INSERT INTO usage_days VALUES ('pkg.a', '2026-11-28', 600, NULL)",
+    );
+    await legacy.execute(
+      "INSERT INTO usage_days VALUES ('platform', '2026-11-28', 900, NULL)",
     );
     await legacy.execute("INSERT INTO unlocked_pieces VALUES ('seed-1')");
-    await legacy.execute('INSERT INTO goal VALUES (1, 42)');
+    await legacy.execute('INSERT INTO goal VALUES (1, 20)');
     await legacy.close();
     await store.close();
     store = await LocalStore.open(
       databaseFactory: databaseFactoryFfi,
       path: path,
     );
-    Future<UsageDay> row() async =>
-        (await store.readDays('a', '2026-11-29', '2026-12-02')).single;
-    final original = await row();
-    expect(original.localDateKey, '2026-11-30');
-    expect(original.seconds, 900);
-    expect(original.observedAt, isNull);
-    expect((await store.load())!.minutes, 42);
-    expect(await store.readUnlockedPieces(), {'seed-1'});
-
-    final observedAt = DateTime.utc(2026, 12, 1);
-    await store.upsertMeasuredDay(
-      'a',
-      UsageDay(
-        localDateKey: original.localDateKey,
-        status: UsageStatus.measured,
-        seconds: 720,
-        observedAt: observedAt,
-      ),
-    );
-    final replacement = await row();
-    expect(replacement.localDateKey, original.localDateKey);
-    expect(replacement.seconds, 720);
-    expect(replacement.observedAt, observedAt);
-    expect(await store.readUnlockedPieces(), {'seed-1'});
+    final day = (await store.readDays('2026-11-01', '2026-12-31')).single;
+    expect(day.seconds, 900);
+    expect(day.goalMinutes, 20);
+    expect((await store.readAlbum()).unlockedPieceIds, contains('seed-1'));
+    expect(await store.readSetting(Setting.installDate), '2026-11-28');
+    expect(await store.readSetting(Setting.onboardingDone), '0');
+    expect(await store.totalSeconds(), 900);
   });
   test(
     'opening a newer database rejects it without changing its contents',
@@ -126,39 +265,25 @@ void main() {
     );
     expect((await store.load())!.minutes, 42);
   });
-  test(
-    'refresh replaces, lower values win, invalid values do not overwrite',
-    () async {
-      await store.upsertMeasuredDay('a', measured('2026-11-30', 100));
-      await store.upsertMeasuredDay('a', measured('2026-11-30', 30));
-      for (final status in [
-        UsageStatus.permissionMissing,
-        UsageStatus.reportOnly,
-      ]) {
-        await store.upsertMeasuredDay(
-          'a',
-          UsageDay(localDateKey: '2026-11-30', status: status),
-        );
-      }
-      final days = await store.readDays('a', '2026-11-30', '2026-12-01');
-      expect(days.length, 1);
-      expect(days.single.seconds, 30);
-    },
-  );
-  test('source and half-open calendar boundaries remain separate', () async {
-    await store.upsertMeasuredDay('a', measured('2026-11-30', 1));
-    await store.upsertMeasuredDay('a', measured('2026-12-01', 2));
-    await store.upsertMeasuredDay('b', measured('2026-11-30', 3));
+  test('half-open calendar boundaries stay separate', () async {
+    await store.upsertMeasuredDay(
+      measured('2026-11-30', 1),
+      goalMinutes: 20,
+      isToday: false,
+      now: t0,
+    );
+    await store.upsertMeasuredDay(
+      measured('2026-12-01', 2),
+      goalMinutes: 20,
+      isToday: false,
+      now: t0,
+    );
     expect(
-      (await store.readDays('a', '2026-11-30', '2026-12-01')).single.seconds,
+      (await store.readDays('2026-11-30', '2026-12-01')).single.seconds,
       1,
     );
     expect(
-      (await store.readDays('b', '2026-11-30', '2026-12-01')).single.seconds,
-      3,
-    );
-    expect(
-      (await store.readDays('a', '2026-12-01', '2026-12-02')).single.seconds,
+      (await store.readDays('2026-12-01', '2026-12-02')).single.seconds,
       2,
     );
   });
@@ -177,15 +302,17 @@ void main() {
     ];
     for (final window in windows) {
       await store.upsertMeasuredDay(
-        'a',
         measured(window.localDateKey, window.startUtc.day),
+        goalMinutes: 20,
+        isToday: true,
+        now: window.startUtc,
       );
     }
     expect(
-      (await store.readDays('a', '2026-11-30', '2026-12-01')).single.seconds,
+      (await store.readDays('2026-11-30', '2026-12-01')).single.seconds,
       30,
     );
-    expect(await store.readDays('a', '2026-12-01', '2026-12-02'), isEmpty);
+    expect(await store.readDays('2026-12-01', '2026-12-02'), isEmpty);
   });
   test('unlock is idempotent', () async {
     await store.unlockPieces({'one', 'two'});
@@ -197,26 +324,42 @@ void main() {
       (s) => s != UsageStatus.measured,
     )) {
       await store.upsertMeasuredDay(
-        'a',
         UsageDay(localDateKey: '2026-01-01', status: status),
+        goalMinutes: 15,
+        isToday: false,
+        now: t0,
       );
     }
-    expect((await store.readAlbum('a')).unlockedPieceIds, isEmpty);
-    await store.upsertMeasuredDay('b', measured('2026-01-01', 899));
-    expect((await store.readAlbum('a')).unlockedPieceIds, isEmpty);
-    await store.upsertMeasuredDay('a', measured('2026-01-01', 450));
-    await store.upsertMeasuredDay('a', measured('2026-01-02', 450));
-    expect((await store.readAlbum('a')).pictures.first.revealedCount, 1);
+    expect((await store.readAlbum()).unlockedPieceIds, isEmpty);
+    await store.upsertMeasuredDay(
+      measured('2026-01-01', 899),
+      goalMinutes: 15,
+      isToday: false,
+      now: t0,
+    );
+    expect((await store.readAlbum()).unlockedPieceIds, isEmpty);
+    await store.upsertMeasuredDay(
+      measured('2026-01-01', 900),
+      goalMinutes: 15,
+      isToday: false,
+      now: t0,
+    );
+    expect((await store.readAlbum()).pictures.first.revealedCount, 1);
     await store.save(Goal.parse('30')!);
-    expect((await store.readAlbum('a')).pictures.first.revealedCount, 1);
-    await store.upsertMeasuredDay('a', measured('2026-01-02', 0));
+    expect((await store.readAlbum()).pictures.first.revealedCount, 1);
+    await store.upsertMeasuredDay(
+      measured('2026-01-01', 0),
+      goalMinutes: 30,
+      isToday: false,
+      now: t0,
+    );
     await store.close();
     store = await LocalStore.open(
       databaseFactory: databaseFactoryFfi,
       path: '${directory.path}/test.db',
     );
     expect(await store.readUnlockedPieces(), contains('seed-1'));
-    expect((await store.readAlbum('a')).pictures.first.revealedCount, 1);
+    expect((await store.readAlbum()).pictures.first.revealedCount, 1);
   });
   test('usage validation', () {
     for (final status in UsageStatus.values.where(
@@ -224,6 +367,14 @@ void main() {
     )) {
       expect(
         () => UsageDay(localDateKey: '2026-11-30', status: status, seconds: 1),
+        throwsArgumentError,
+      );
+      expect(
+        () => UsageDay(
+          localDateKey: '2026-11-30',
+          status: status,
+          goalMinutes: 20,
+        ),
         throwsArgumentError,
       );
     }
@@ -236,28 +387,36 @@ void main() {
       throwsArgumentError,
     );
     expect(
-      () => UsageDay(localDateKey: '2026-11-30', status: UsageStatus.measured),
+      () => UsageDay(
+        localDateKey: '2026-11-30',
+        status: UsageStatus.measured,
+        goalMinutes: 20,
+      ),
       throwsArgumentError,
     );
   });
   test('coordinator serializes refresh and skips incomplete results', () async {
     final source = FakeSource();
-    final coordinator = RefreshCoordinator(
-      source: source,
-      store: store,
-      sourceKey: 'a',
-    );
+    final coordinator = RefreshCoordinator(source: source, store: store);
     final window = DayWindow(
       localDateKey: '2026-11-30',
       startUtc: DateTime.utc(2026, 11, 30),
       endUtc: DateTime.utc(2026, 12, 1),
     );
-    final observedAt = DateTime.utc(2026, 12, 1, 0, 1);
+    final firstObserved = DateTime.utc(2026, 11, 30, 12);
+    final secondObserved = DateTime.utc(2026, 12, 1, 0, 1);
     final first = coordinator.refresh(
       window,
-      observedAt: DateTime.utc(2026, 11, 30, 12),
+      observedAt: firstObserved,
+      goalMinutes: 20,
+      isToday: true,
     );
-    final second = coordinator.refresh(window, observedAt: observedAt);
+    final second = coordinator.refresh(
+      window,
+      observedAt: secondObserved,
+      goalMinutes: 20,
+      isToday: true,
+    );
     await Future<void>.delayed(Duration.zero);
     expect(source.count, 1);
     source.calls[1].complete(measured(window.localDateKey, 20));
@@ -266,14 +425,19 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(source.count, 2);
     await second;
-    final third = coordinator.refresh(window, observedAt: observedAt);
+    final third = coordinator.refresh(
+      window,
+      observedAt: secondObserved,
+      goalMinutes: 20,
+      isToday: true,
+    );
     await Future<void>.delayed(Duration.zero);
     source.calls[2].complete(
       UsageDay(localDateKey: window.localDateKey, status: UsageStatus.pending),
     );
     await third;
-    final row = (await store.readDays('a', '2026-11-30', '2026-12-01')).single;
-    expect(row.seconds, 20);
-    expect(row.observedAt, observedAt);
+    final row = (await store.readDays('2026-11-30', '2026-12-01')).single;
+    expect(row.seconds, 100);
+    expect(row.observedAt, firstObserved);
   });
 }

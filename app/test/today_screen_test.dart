@@ -88,12 +88,14 @@ void main() {
   }
 
   Future<void> add(DateTime date, int seconds) => store.upsertMeasuredDay(
-    'platform',
     UsageDay(
       localDateKey: key(date),
       status: UsageStatus.measured,
       seconds: seconds,
     ),
+    goalMinutes: 15,
+    isToday: false,
+    now: DateTime.utc(2026, 1, 1),
   );
 
   test('factory selects Android and honest iOS placeholder', () async {

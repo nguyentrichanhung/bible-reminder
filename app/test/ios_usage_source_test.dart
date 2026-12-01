@@ -127,7 +127,7 @@ void main() {
         expect(await tester.runAsync(store.readUnlockedPieces), isEmpty);
         expect(
           await tester.runAsync(
-            () => store.readDays('platform', '2026-01-01', '2026-01-02'),
+            () => store.readDays('2026-01-01', '2026-01-02'),
           ),
           isEmpty,
         );

@@ -4,6 +4,7 @@ enum UsageStatus {
   pending,
   unavailable,
   reportOnly,
+  readerMissing,
 }
 
 class DayWindow {
@@ -27,10 +28,11 @@ class UsageDay {
     required this.status,
     this.seconds,
     this.observedAt,
+    this.goalMinutes,
   }) {
     if (status == UsageStatus.measured
         ? seconds == null || seconds! < 0
-        : seconds != null || observedAt != null) {
+        : seconds != null || observedAt != null || goalMinutes != null) {
       throw ArgumentError('Only measured days have non-negative seconds');
     }
   }
@@ -38,4 +40,5 @@ class UsageDay {
   final UsageStatus status;
   final int? seconds;
   final DateTime? observedAt;
+  final int? goalMinutes;
 }

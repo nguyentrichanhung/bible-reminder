@@ -3,17 +3,17 @@ import 'local_store.dart';
 import 'usage_source.dart';
 
 class RefreshCoordinator {
-  RefreshCoordinator({
-    required this.source,
-    required this.store,
-    required this.sourceKey,
-  });
+  RefreshCoordinator({required this.source, required this.store});
   final UsageSource source;
   final LocalStore store;
-  final String sourceKey;
   Future<void> _tail = Future.value();
 
-  Future<UsageDay> refresh(DayWindow day, {required DateTime observedAt}) {
+  Future<UsageDay> refresh(
+    DayWindow day, {
+    required DateTime observedAt,
+    required int goalMinutes,
+    required bool isToday,
+  }) {
     final result = _tail.then((_) async {
       final usage = await source.readDay(day);
       if (source.countsAsMeasurement && usage.status == UsageStatus.measured) {
@@ -23,7 +23,12 @@ class RefreshCoordinator {
           seconds: usage.seconds,
           observedAt: observedAt,
         );
-        await store.upsertMeasuredDay(sourceKey, observed);
+        await store.upsertMeasuredDay(
+          observed,
+          goalMinutes: goalMinutes,
+          isToday: isToday,
+          now: observedAt,
+        );
         return observed;
       }
       return usage;

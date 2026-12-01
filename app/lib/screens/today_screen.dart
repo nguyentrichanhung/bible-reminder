@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../domain/goal.dart';
 import '../domain/progress.dart';
 import '../domain/usage.dart';
+import '../ui/strings.dart';
 
 class TodayScreen extends StatefulWidget {
   const TodayScreen({
@@ -68,6 +69,7 @@ class _TodayScreenState extends State<TodayScreen> {
             UsageStatus.unavailable => 'Môi trường này không thể đo.',
             UsageStatus.reportOnly =>
               'Số liệu chỉ có trong báo cáo trên iPhone.',
+            UsageStatus.readerMissing => S.readerMissing,
           };
     return SingleChildScrollView(
       child: Padding(
