@@ -53,7 +53,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.text(S.cantOpenData), findsOneWidget);
-    expect(find.text('Thiết lập mục tiêu'), findsNothing);
+    expect(find.text(S.goalTitle), findsNothing);
     expect(attempts, 1);
   });
   testWidgets('first launch shows the start screen', (tester) async {

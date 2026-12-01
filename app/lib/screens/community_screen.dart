@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/editorial_theme.dart';
+import '../ui/strings.dart';
+
+final _noPosts = TypeStyles.body.copyWith(color: Palette.muted);
+
 class CommunityScreen extends StatelessWidget {
   const CommunityScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      Text('Chưa có bài đăng', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 8),
-      const Text('Trang chung chưa có bài đăng trong phiên bản này.'),
-    ],
+  Widget build(BuildContext context) => Center(
+    child: Text(S.noPosts, textAlign: TextAlign.center, style: _noPosts),
   );
 }

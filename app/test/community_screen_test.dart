@@ -7,6 +7,8 @@ import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
 import 'package:bible_reminder/screens/community_screen.dart';
+import 'package:bible_reminder/ui/editorial_theme.dart';
+import 'package:bible_reminder/ui/strings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -70,10 +72,10 @@ void main() {
             .scale(1),
         scale,
       );
-      expect(find.text('Chưa có bài đăng'), findsOneWidget);
+      expect(find.text(S.noPosts), findsOneWidget);
       expect(
-        find.text('Trang chung chưa có bài đăng trong phiên bản này.'),
-        findsOneWidget,
+        tester.widget<Text>(find.text(S.noPosts)).style?.color,
+        Palette.muted,
       );
       final texts = tester
           .widgetList<Text>(find.byType(Text))
@@ -83,7 +85,7 @@ void main() {
         texts,
         isNot(
           matches(
-            RegExp(r'\d|phút|mục tiêu|mảnh|chia sẻ', caseSensitive: false),
+            RegExp(r'\d|minutes|goal|piece|share', caseSensitive: false),
           ),
         ),
       );
