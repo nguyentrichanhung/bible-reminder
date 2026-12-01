@@ -247,6 +247,48 @@ void main() {
     expect(await store.readSetting(Setting.onboardingDone), '0');
     expect(await store.totalSeconds(), 1200);
   });
+  test('an upgraded album dates pieces it first unlocks on read', () async {
+    final path = '${directory.path}/album-v3.db';
+    final legacy = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(version: 3),
+    );
+    await legacy.execute(
+      'CREATE TABLE goal (id INTEGER PRIMARY KEY CHECK (id = 1), minutes INTEGER NOT NULL)',
+    );
+    await legacy.execute(
+      'CREATE TABLE usage_days (source_key TEXT NOT NULL, local_date_key TEXT NOT NULL, seconds INTEGER NOT NULL, observed_at INTEGER, PRIMARY KEY (source_key, local_date_key))',
+    );
+    await legacy.execute(
+      'CREATE TABLE unlocked_pieces (piece_id TEXT PRIMARY KEY)',
+    );
+    await legacy.execute(
+      'CREATE TABLE reporting_offset (id INTEGER PRIMARY KEY CHECK (id = 1), seconds INTEGER NOT NULL)',
+    );
+    await legacy.execute(
+      "INSERT INTO usage_days VALUES ('platform', '2026-11-30', 1800, NULL)",
+    );
+    await legacy.execute("INSERT INTO unlocked_pieces VALUES ('seed-1')");
+    await legacy.close();
+    await store.close();
+    store = await LocalStore.open(
+      databaseFactory: databaseFactoryFfi,
+      path: path,
+    );
+    final album = await store.readAlbum(now: t1);
+    expect(album.unlockedPieceIds, {'seed-1', 'seed-2'});
+    expect(album.nextThresholdMinutes, 60);
+    final upgraded = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(readOnly: true),
+    );
+    final rows = {
+      for (final row in await upgraded.query('unlocked_pieces'))
+        row['piece_id'] as String: row['unlocked_at'] as int?,
+    };
+    await upgraded.close();
+    expect(rows, {'seed-1': null, 'seed-2': t1.millisecondsSinceEpoch});
+  });
   test(
     'opening a newer database rejects it without changing its contents',
     () async {

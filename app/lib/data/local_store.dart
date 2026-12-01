@@ -197,7 +197,7 @@ class LocalStore implements GoalStore {
         'observed_at': observedAt,
         'goal_minutes': storedGoal,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await _evaluateAlbum(txn, now: now);
+      await _evaluateAlbum(txn, now);
       return UsageDay(
         localDateKey: day.localDateKey,
         status: UsageStatus.measured,
@@ -210,7 +210,9 @@ class LocalStore implements GoalStore {
     });
   }
 
-  Future<Album> readAlbum() => _db.transaction(_evaluateAlbum);
+  Future<Album> readAlbum({DateTime? now}) => _db.transaction(
+    (txn) => _evaluateAlbum(txn, now ?? DateTime.now().toUtc()),
+  );
 
   Future<int> totalSeconds() async {
     final rows = await _db.rawQuery(
@@ -230,7 +232,7 @@ class LocalStore implements GoalStore {
     return rows.single['days'] as int;
   }
 
-  Future<Album> _evaluateAlbum(Transaction txn, {DateTime? now}) async {
+  Future<Album> _evaluateAlbum(Transaction txn, DateTime now) async {
     final rows = await txn.rawQuery(
       'SELECT COALESCE(SUM(seconds), 0) AS total FROM usage_days',
     );
@@ -242,11 +244,11 @@ class LocalStore implements GoalStore {
           : DateTime.fromMillisecondsSinceEpoch(at, isUtc: true);
     }
     final album = Album.evaluate(rows.single['total'] as int, stored);
-    // Only an upsert carries a clock, so a plain read leaves new pieces undated.
+    // Migrated rows keep their stored value, including NULL; only new ids are dated.
     for (final id in album.unlockedPieceIds.difference(stored.keys.toSet())) {
       await txn.insert('unlocked_pieces', {
         'piece_id': id,
-        'unlocked_at': now?.millisecondsSinceEpoch,
+        'unlocked_at': now.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
     return album;
