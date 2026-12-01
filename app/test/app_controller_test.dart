@@ -133,6 +133,11 @@ class FakeReminder extends ReminderChannel {
         ({int minutesOfDay, String? package, int goalMinutes, Duration offset})
       >[];
   int cancels = 0;
+  final today = <({String dateKey, int? seconds})>[];
+
+  @override
+  Future<void> updateToday({required String dateKey, int? seconds}) async =>
+      today.add((dateKey: dateKey, seconds: seconds));
 
   @override
   Future<void> schedule({
@@ -600,6 +605,40 @@ void main() {
     expect(day('2026-03-01').seconds, 780);
     expect(march1().seconds, 780);
     expect(march1().hasPartialDay, isFalse);
+  });
+
+  test('a refresh hands today\'s stored credit to the reminder', () async {
+    await store.upsertMeasuredDay(
+      UsageDay(
+        localDateKey: '2026-12-01',
+        status: UsageStatus.measured,
+        seconds: 2280,
+      ),
+      goalMinutes: 20,
+      isToday: true,
+      now: DateTime.utc(2026, 12, 1, 8),
+    );
+    final reminder = FakeReminder();
+    final controller = controllerFor(
+      RecordingSource(status: UsageStatus.pending),
+      reminder: reminder,
+    );
+
+    await controller.load();
+
+    expect(reminder.today, [(dateKey: '2026-12-01', seconds: 2280)]);
+  });
+
+  test('a day with no stored credit sends null', () async {
+    final reminder = FakeReminder();
+    final controller = controllerFor(
+      RecordingSource(status: UsageStatus.permissionMissing),
+      reminder: reminder,
+    );
+
+    await controller.load();
+
+    expect(reminder.today, [(dateKey: '2026-12-01', seconds: null)]);
   });
 
   test('saving a goal re-evaluates today with the new goal', () async {

@@ -147,6 +147,7 @@ class AppController extends ChangeNotifier {
       yearSeconds = total(_dateKey(yearStart));
       album = nextAlbum;
       milestones = nextMilestones;
+      await _updateReminderToday(todayKey, storedToday?.seconds);
     } catch (_) {
       if (request != _request) return;
       today = UsageDay(
@@ -322,6 +323,14 @@ class AppController extends ChangeNotifier {
       goalMinutes: goal?.minutes ?? 0,
       offset: reportingOffset,
     );
+  }
+
+  /// R30: the receiver compares the goal with today's merged stored credit, not
+  /// only with a fresh query, so it stays quiet once the goal is reached.
+  Future<void> _updateReminderToday(String dateKey, int? seconds) async {
+    final channel = _reminder;
+    if (!isAndroid || channel == null) return;
+    await channel.updateToday(dateKey: dateKey, seconds: seconds);
   }
 
   Future<void> completeOnboarding() async {

@@ -71,6 +71,9 @@ class FakeReminder extends ReminderChannel {
   }
 
   @override
+  Future<void> updateToday({required String dateKey, int? seconds}) async {}
+
+  @override
   Future<bool> requestPermission() async => granted;
 }
 

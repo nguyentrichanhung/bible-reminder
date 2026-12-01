@@ -22,6 +22,14 @@ class ReminderChannel {
 
   Future<void> cancel() => _channel.invokeMethod<void>('cancel');
 
+  /// R30: the stored credit for today, so the receiver compares the goal with
+  /// the same merged value Today shows. Null means no stored row.
+  Future<void> updateToday({required String dateKey, int? seconds}) =>
+      _channel.invokeMethod<void>('updateToday', {
+        'dateKey': dateKey,
+        'seconds': seconds,
+      });
+
   Future<bool> requestPermission() async =>
       await _channel.invokeMethod<bool>('requestPermission') ?? false;
 }

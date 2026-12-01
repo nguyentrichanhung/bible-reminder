@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.math.ceil
 
 object ReminderLogic {
@@ -42,6 +43,16 @@ object ReminderLogic {
 
     fun shouldNotify(seconds: Long?, goalMinutes: Int): Boolean =
         seconds == null || seconds < goalMinutes * 60L
+
+    /**
+     * Today's credit for the notification: the merged stored value and a fresh
+     * query, whichever is larger. Null means neither measured anything.
+     */
+    fun effectiveSeconds(storedSeconds: Long?, liveSeconds: Long?): Long? = when {
+        storedSeconds == null -> liveSeconds
+        liveSeconds == null -> storedSeconds
+        else -> maxOf(storedSeconds, liveSeconds)
+    }
 
     fun body(seconds: Long?, goalMinutes: Int): String? {
         if (seconds == null) return null
@@ -80,6 +91,13 @@ object ReminderScheduler {
         )
         context.getSystemService(AlarmManager::class.java)
             .setWindow(AlarmManager.RTC_WAKEUP, trigger, WINDOW_MILLIS, alarm(context))
+    }
+
+    /** R30: today's stored credit, sent after every refresh that stored a day. */
+    fun saveToday(context: Context, dateKey: String, seconds: Long?) {
+        val editor = preferences(context).edit().putString("todayDateKey", dateKey)
+        if (seconds == null) editor.remove("todaySeconds") else editor.putLong("todaySeconds", seconds)
+        editor.apply()
     }
 
     fun cancel(context: Context) {
@@ -121,6 +139,15 @@ class ReminderBridge(private val activity: Activity) : MethodChannel.MethodCallH
             }
             "cancel" -> {
                 ReminderScheduler.cancel(activity)
+                result.success(null)
+            }
+            "updateToday" -> {
+                val dateKey = call.argument<String>("dateKey")
+                if (dateKey == null) {
+                    result.error("invalid_arguments", "dateKey is required", null)
+                    return
+                }
+                ReminderScheduler.saveToday(activity, dateKey, call.argument<Int>("seconds")?.toLong())
                 result.success(null)
             }
             "requestPermission" -> requestPermission(result)
@@ -196,10 +223,27 @@ class ReminderReceiver : BroadcastReceiver() {
         if (!prefs.getBoolean("enabled", false)) return
         val packageName = prefs.getString("package", null)
         val goalMinutes = prefs.getInt("goalMinutes", 0)
-        val seconds = if (packageName == null) null else todaySeconds(context, packageName, prefs.getInt("offsetSeconds", 0))
+        val offsetSeconds = prefs.getInt("offsetSeconds", 0)
+        val seconds = ReminderLogic.effectiveSeconds(
+            storedSeconds = storedToday(prefs, offsetSeconds),
+            liveSeconds = if (packageName == null) null else todaySeconds(context, packageName, offsetSeconds),
+        )
         if (!ReminderLogic.shouldNotify(seconds, goalMinutes)) return
         post(context, packageName, ReminderLogic.body(seconds, goalMinutes))
     }
+
+    /** The stored credit only counts when it belongs to the current reporting day. */
+    private fun storedToday(prefs: SharedPreferences, offsetSeconds: Int): Long? {
+        if (prefs.getString("todayDateKey", null) != reportingDateKey(offsetSeconds)) return null
+        if (!prefs.contains("todaySeconds")) return null
+        return prefs.getLong("todaySeconds", 0)
+    }
+
+    private fun reportingDateKey(offsetSeconds: Int): String =
+        Instant.ofEpochMilli(System.currentTimeMillis() + offsetSeconds * 1000L)
+            .atZone(ZoneOffset.UTC)
+            .toLocalDate()
+            .toString()
 
     private fun todaySeconds(context: Context, packageName: String, offsetSeconds: Int): Long? {
         val offsetMillis = offsetSeconds * 1000L

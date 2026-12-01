@@ -39,6 +39,22 @@ class ReminderLogicTest {
         assertTrue(ReminderLogic.shouldNotify(null, 20))
     }
 
+    @Test fun storedCreditKeepsTheReminderQuietWhenTheLiveQueryIsLow() {
+        // 38 stored minutes against a 20-minute goal, 2 live minutes: reached.
+        assertFalse(ReminderLogic.shouldNotify(ReminderLogic.effectiveSeconds(2280, 120), 20))
+    }
+
+    @Test fun nothingMeasuredNotifiesWithoutABody() {
+        val effective = ReminderLogic.effectiveSeconds(null, null)
+        assertEquals(null, effective)
+        assertTrue(ReminderLogic.shouldNotify(effective, 20))
+        assertEquals(null, ReminderLogic.body(effective, 20))
+    }
+
+    @Test fun liveAboveStoredWins() {
+        assertEquals(1200L, ReminderLogic.effectiveSeconds(600, 1200))
+    }
+
     @Test fun bodyRoundsTheRemainingMinutesUp() {
         assertEquals("1 min to reach today's goal", ReminderLogic.body(1150, 20))
         assertEquals(null, ReminderLogic.body(null, 20))
