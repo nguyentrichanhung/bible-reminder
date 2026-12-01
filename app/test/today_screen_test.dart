@@ -349,11 +349,16 @@ void main() {
     gated.markGate = Completer<void>();
 
     await tester.tap(find.text(notice));
+    expect(gated.markCalls, 0);
     // The route is built on the frame after the navigator is updated.
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(MilestoneCard), findsNothing);
+    expect(gated.markCalls, 0);
+    // The card's first frame draws it, and only then does the write begin.
+    await tester.pump();
     expect(find.byType(MilestoneCard), findsOneWidget);
     expect(gated.markCalls, 1);
+    await tester.pump(const Duration(milliseconds: 400));
     expect(gated.marked, isNull);
 
     // Leaving Today while the write is still pending must not lose the tap.
@@ -517,6 +522,13 @@ void main() {
     final week = find.bySemanticsLabel(S.periods[0]);
     expect(week, findsOneWidget);
     expect(tester.getSize(week).height, greaterThanOrEqualTo(48));
+
+    await tester.tap(find.text(S.periods[1]));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text(S.periods[2]));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     semantics.dispose();
   });
 }

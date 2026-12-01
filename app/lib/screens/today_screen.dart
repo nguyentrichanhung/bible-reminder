@@ -60,7 +60,10 @@ class _TodayScreenState extends State<TodayScreen> {
       ),
     );
     try {
-      // Mark seen only once the card's first frame has been drawn.
+      // The pushed route is built on the frame after the push, so the card's
+      // first frame is the second one; marking waits for it so a write can
+      // never start before the card is on screen.
+      await WidgetsBinding.instance.endOfFrame;
       await WidgetsBinding.instance.endOfFrame;
       await widget.controller.markSeen(unseen);
     } catch (_) {

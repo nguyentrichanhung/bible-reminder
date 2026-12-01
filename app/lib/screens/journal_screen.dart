@@ -22,10 +22,14 @@ String _value(JournalBucket bucket) {
   return '${formatDuration(seconds)}$partial';
 }
 
-/// Months read `March 2026`; days read `Fri, Mar 15`.
+/// Months read `March 2026`; days use the long form for semantics.
 String _bucketDate(JournalBucket bucket) => bucket.isMonth
     ? '${monthName(bucket.start.month)} ${bucket.start.year}'
-    : shortDate(bucket.start);
+    : longDate(bucket.start);
+
+/// The state a calendar day announces: the goal, its minutes, or no data.
+String _dayState(JournalBucket bucket) =>
+    bucket.goalReached ? S.goalReached : _value(bucket);
 
 class JournalScreen extends StatefulWidget {
   const JournalScreen({
@@ -61,6 +65,7 @@ class _JournalScreenState extends State<JournalScreen> {
       currentGoalMinutes: widget.goalMinutes,
       reportingOffset: widget.reportingOffset,
     );
+    final measured = buckets.any((bucket) => bucket.seconds != null);
     final total = buckets.fold<int>(
       0,
       (sum, bucket) => sum + (bucket.seconds ?? 0),
@@ -79,7 +84,10 @@ class _JournalScreenState extends State<JournalScreen> {
             const SizedBox(height: 16),
             _periods(),
             const SizedBox(height: 24),
-            Text(formatDuration(total), style: TypeStyles.figure),
+            Text(
+              measured ? formatDuration(total) : S.noData,
+              style: TypeStyles.figure,
+            ),
             const SizedBox(height: 4),
             Text(_caption(buckets, today, reached), style: TypeStyles.meta),
             const SizedBox(height: 24),
@@ -111,11 +119,23 @@ class _JournalScreenState extends State<JournalScreen> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: period == _period
-                        ? Palette.tile
+                        ? Palette.ink
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Text(S.periods[index], style: TypeStyles.label),
+                  child: Text(
+                    S.periods[index],
+                    style: TypeStyles.weighted(
+                      TypeStyles.label,
+                      period == _period
+                          ? FontWeight.w500
+                          : FontWeight.w400,
+                    ).copyWith(
+                      color: period == _period
+                          ? Palette.tile
+                          : Palette.ink,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -231,36 +251,41 @@ class _JournalScreenState extends State<JournalScreen> {
   Widget _dayMark(JournalBucket? bucket, DateTime today) {
     if (bucket == null) return const SizedBox.shrink();
     final isToday = bucket.start == today;
-    final measured = bucket.seconds != null;
-    final color = isToday
+    // A zero-second day reads as plain as a day without data.
+    final reading = bucket.seconds != null && bucket.seconds! > 0;
+    final number = bucket.goalReached
+        ? Colors.white
+        : isToday
         ? Palette.ribbon
-        : measured
-        ? Palette.ink
-        : Palette.muted;
+        : bucket.start.isAfter(today)
+        ? Palette.muted
+        : Palette.ink;
+    final decoration = bucket.goalReached
+        ? BoxDecoration(
+            shape: BoxShape.circle,
+            color: isToday ? Palette.ribbon : Palette.ink,
+          )
+        : reading
+        ? BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              width: 1.5,
+              color: isToday ? Palette.ribbon : Palette.ink,
+            ),
+          )
+        : null;
     return Semantics(
-      label: '${_bucketDate(bucket)}: ${_value(bucket)}',
+      label: '${_bucketDate(bucket)}: ${_dayState(bucket)}',
       excludeSemantics: true,
       child: Center(
         child: Container(
           width: 40,
           height: 40,
           alignment: Alignment.center,
-          decoration: bucket.goalReached
-              ? const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Palette.ink,
-                )
-              : measured
-              ? BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(width: 1.5, color: color),
-                )
-              : null,
+          decoration: decoration,
           child: Text(
             '${bucket.start.day}',
-            style: TypeStyles.label.copyWith(
-              color: bucket.goalReached ? Colors.white : color,
-            ),
+            style: TypeStyles.label.copyWith(color: number),
           ),
         ),
       ),

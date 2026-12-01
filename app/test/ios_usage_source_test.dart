@@ -102,8 +102,7 @@ void main() {
         expect(find.text(formatDuration(0)), findsNWidgets(2));
         await tester.tap(find.text(S.tabs[1]).last);
         await tester.pumpAndSettle();
-        expect(find.text(S.noData), findsNWidgets(7));
-        expect(find.text(formatDuration(0)), findsOneWidget);
+        expect(find.text(S.noData), findsNWidgets(8));
         await tester.tap(find.text(S.tabs[2]).last);
         await tester.pumpAndSettle();
         expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
