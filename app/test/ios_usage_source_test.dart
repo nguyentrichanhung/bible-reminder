@@ -101,7 +101,11 @@ void main() {
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(find.text('0 phút'), findsNothing);
-        expect(find.textContaining('chưa có số liệu'), findsWidgets);
+        expect(
+          find.text('Tháng này (tính đến hôm nay): 0 min'),
+          findsOneWidget,
+        );
+        expect(find.text('Năm nay (tính đến hôm nay): 0 min'), findsOneWidget);
         await tester.tap(find.text('Xem biểu đồ'));
         await tester.pumpAndSettle();
         expect(

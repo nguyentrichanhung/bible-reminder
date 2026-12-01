@@ -16,8 +16,12 @@ class RecordingSource implements UsageSource {
 
   UsageStatus status;
   int? seconds;
+  String? measuredDateKey;
   final askedKeys = <String>[];
+
+  /// Blocks the next read; [entered] completes once that read is waiting.
   Completer<void>? gate;
+  final entered = Completer<void>();
 
   @override
   bool get countsAsMeasurement => true;
@@ -25,16 +29,22 @@ class RecordingSource implements UsageSource {
   @override
   Future<UsageDay> readDay(DayWindow day) async {
     askedKeys.add(day.localDateKey);
+    final key = day.localDateKey;
+    final result = measuredDateKey != null && measuredDateKey != key
+        ? UsageStatus.pending
+        : status;
+    final usage = UsageDay(
+      localDateKey: key,
+      status: result,
+      seconds: result == UsageStatus.measured ? seconds : null,
+    );
     final waiting = gate;
     if (waiting != null) {
       gate = null;
+      entered.complete();
       await waiting.future;
     }
-    return UsageDay(
-      localDateKey: day.localDateKey,
-      status: status,
-      seconds: status == UsageStatus.measured ? seconds : null,
-    );
+    return usage;
   }
 }
 
@@ -44,7 +54,9 @@ class FakeReminder extends ReminderChannel {
 
   final bool granted;
   final scheduled =
-      <({int minutesOfDay, String? package, int goalMinutes, Duration offset})>[];
+      <
+        ({int minutesOfDay, String? package, int goalMinutes, Duration offset})
+      >[];
   int cancels = 0;
 
   @override
@@ -136,7 +148,8 @@ void main() {
       1200,
     );
     expect(
-      controller.days.firstWhere((day) => day.localDateKey == '2026-11-29')
+      controller.days
+          .firstWhere((day) => day.localDateKey == '2026-11-29')
           .seconds,
       1200,
     );
@@ -189,23 +202,154 @@ void main() {
     expect(controller.yearSeconds, 0);
   });
 
-  test('a later refresh wins over one that finishes earlier', () async {
-    final source = RecordingSource(seconds: 900);
+  test(
+    'a later refresh wins when the earlier one is already reading',
+    () async {
+      final source = RecordingSource(status: UsageStatus.pending);
+      final controller = controllerFor(source);
+      await controller.load();
+
+      source.status = UsageStatus.measured;
+      source.seconds = 900;
+      final gate = Completer<void>();
+      source.gate = gate;
+      final earlier = controller.refresh();
+      await source.entered.future;
+
+      source.status = UsageStatus.pending;
+      source.seconds = null;
+      await controller.refresh();
+      expect(controller.today!.status, UsageStatus.pending);
+
+      gate.complete();
+      await earlier;
+
+      expect(controller.today!.status, UsageStatus.pending);
+      expect(controller.today!.seconds, isNull);
+      expect(controller.days.last.localDateKey, '2026-12-01');
+      expect(await store.readDays('2026-11-25', '2026-12-02'), isEmpty);
+    },
+  );
+
+  test('an old reader cannot publish or store after a reader switch', () async {
+    final oldReader = RecordingSource(status: UsageStatus.pending);
+    final newReader = RecordingSource(seconds: 120);
+    final controller = controllerFor(
+      oldReader,
+      sourceFor: (readerPackage) =>
+          readerPackage == 'new' ? newReader : oldReader,
+    );
+    await controller.load();
+    expect(await store.readDays('2026-11-25', '2026-12-02'), isEmpty);
+
+    oldReader.status = UsageStatus.measured;
+    oldReader.seconds = 900;
+    final gate = Completer<void>();
+    oldReader.gate = gate;
+    final earlier = controller.refresh();
+    await oldReader.entered.future;
+
+    await controller.setReader('new', 'Reader B');
+    expect(controller.today!.seconds, 120);
+
+    gate.complete();
+    await earlier;
+
+    expect(controller.readerPackage, 'new');
+    expect(controller.today!.seconds, 120);
+    final stored = await store.readDays('2026-11-25', '2026-12-02');
+    expect(stored.map((day) => day.seconds), everyElement(120));
+  });
+
+  test('catch-up starts at an install date inside the last week', () async {
+    await store.writeSetting(Setting.installDate, '2026-11-28');
+    final source = RecordingSource();
     final controller = controllerFor(source);
+
     await controller.load();
 
-    source.gate = Completer<void>();
-    final earlier = controller.refresh();
-    source.status = UsageStatus.pending;
-    source.seconds = null;
-    final later = controller.refresh();
-    source.gate?.complete();
-    await earlier;
-    await later;
+    expect(source.askedKeys, [
+      '2026-11-28',
+      '2026-11-29',
+      '2026-11-30',
+      '2026-12-01',
+    ]);
+  });
+
+  test('a non-measured today keeps its status in the day list', () async {
+    for (final status in [
+      UsageStatus.pending,
+      UsageStatus.unavailable,
+      UsageStatus.permissionMissing,
+      UsageStatus.reportOnly,
+    ]) {
+      final controller = controllerFor(RecordingSource(status: status));
+      await controller.load();
+
+      expect(controller.today!.status, status, reason: '$status');
+      expect(controller.today!.seconds, isNull, reason: '$status');
+      final latest = controller.days.last;
+      expect(latest.localDateKey, '2026-12-01', reason: '$status');
+      expect(latest.status, status, reason: '$status');
+    }
+  });
+
+  test('hours stored today survive a non-measured refresh', () async {
+    await store.upsertMeasuredDay(
+      UsageDay(
+        localDateKey: '2026-12-01',
+        status: UsageStatus.measured,
+        seconds: 720,
+      ),
+      goalMinutes: 20,
+      isToday: true,
+      now: DateTime.utc(2026, 12, 1, 10),
+    );
+    final controller = controllerFor(
+      RecordingSource(status: UsageStatus.pending),
+    );
+
+    await controller.load();
 
     expect(controller.today!.status, UsageStatus.pending);
-    expect(controller.today!.seconds, isNull);
-    expect(controller.days.last.localDateKey, '2026-12-01');
+    expect(controller.monthSeconds, 0);
+    final stored = await store.readDays('2026-12-01', '2026-12-02');
+    expect(stored.single.seconds, 720);
+  });
+
+  test('the reporting day rolls over and keeps 1 March partial', () async {
+    var now = DateTime.utc(2026, 3, 1, 5);
+    var offset = const Duration(hours: 7);
+    final source = RecordingSource(seconds: 720)
+      ..measuredDateKey = '2026-03-01';
+    final controller = AppController(
+      store: store,
+      sourceFor: (_) => source,
+      clock: () => now,
+      deviceOffset: () => offset,
+      platform: TargetPlatform.android,
+    );
+    await store.writeSetting(Setting.installDate, '2026-02-20');
+
+    await controller.load();
+    expect(controller.today!.localDateKey, '2026-03-01');
+    expect(controller.today!.seconds, 720);
+    expect(controller.reportingOffset, const Duration(hours: 7));
+
+    // Reporting midnight passes; the captured offset still applies.
+    now = DateTime.utc(2026, 3, 1, 17, 1);
+    offset = Duration.zero;
+    await controller.refresh();
+    expect(controller.today!.localDateKey, '2026-03-02');
+    expect(controller.today!.status, UsageStatus.pending);
+    UsageDay day(String key) =>
+        controller.days.firstWhere((entry) => entry.localDateKey == key);
+    expect(day('2026-03-01').status, UsageStatus.measured);
+    expect(day('2026-03-01').seconds, 720);
+
+    source.seconds = 780;
+    await controller.refresh();
+    expect(day('2026-03-01').seconds, 780);
   });
 
   test('saving a goal re-evaluates today with the new goal', () async {

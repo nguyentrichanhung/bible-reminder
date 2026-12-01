@@ -6,6 +6,7 @@ import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
+import 'package:bible_reminder/ui/strings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -88,35 +89,44 @@ void main() {
     },
   );
 
-  testWidgets(
-    'selected navigation indicator renders in monochrome',
-    skip: rewrittenInTask8,
-    (tester) async {
-      final store = await openStore();
-      await store.saveGoal(Goal.parse('30')!);
-      await tester.pumpWidget(appFor(store));
-      await tester.pumpAndSettle();
-
-      void expectIndicatorIsMonochrome(int index) {
-        final indicator = find.byType(NavigationIndicator).at(index);
-        final ink = tester.widget<Ink>(
-          find.descendant(of: indicator, matching: find.byType(Ink)),
-        );
-        final color = (ink.decoration! as ShapeDecoration).color!;
-        expect(color.r, color.g);
-        expect(color.g, color.b);
-      }
-
-      expectIndicatorIsMonochrome(0);
-      await tester.tap(find.text('Nhật ký').last);
-      await tester.pumpAndSettle();
-      expectIndicatorIsMonochrome(1);
-    },
-  );
-
-  testWidgets('invalid input reports error and does not save', (
+  // Shell behaviour, not onboarding copy: stays live after Task 8.
+  testWidgets('selected navigation indicator renders in monochrome', (
     tester,
   ) async {
+    late LocalStore store;
+    await tester.runAsync(() async {
+      store = await openStore();
+      await store.saveGoal(Goal.parse('30')!);
+      await store.writeSetting(Setting.onboardingDone, '1');
+    });
+    final controller = AppController(
+      store: store,
+      sourceFor: (_) => UnavailableSource(),
+      platform: TargetPlatform.android,
+    );
+    await tester.runAsync(() async {
+      await tester.pumpWidget(MyApp(controller: controller));
+      await controller.load();
+    });
+    await tester.pumpAndSettle();
+
+    void expectIndicatorIsMonochrome(int index) {
+      final indicator = find.byType(NavigationIndicator).at(index);
+      final ink = tester.widget<Ink>(
+        find.descendant(of: indicator, matching: find.byType(Ink)),
+      );
+      final color = (ink.decoration! as ShapeDecoration).color!;
+      expect(color.r, color.g);
+      expect(color.g, color.b);
+    }
+
+    expectIndicatorIsMonochrome(0);
+    await tester.tap(find.text(S.tabs[1]).last);
+    await tester.pumpAndSettle();
+    expectIndicatorIsMonochrome(1);
+  });
+
+  testWidgets('invalid input reports error and does not save', (tester) async {
     final store = await openStore();
     await tester.pumpWidget(appFor(store));
     await tester.pumpAndSettle();

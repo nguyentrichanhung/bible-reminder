@@ -51,7 +51,7 @@ class AppController extends ChangeNotifier {
 
   bool get isAndroid => _platform == TargetPlatform.android;
 
-  RefreshCoordinator? _coordinator;
+  UsageSource? _source;
   int _request = 0;
   Future<void>? _loading;
 
@@ -74,10 +74,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    _coordinator = RefreshCoordinator(
-      source: _sourceFor(readerPackage),
-      store: store,
-    );
+    _source = _sourceFor(readerPackage);
     await refresh();
     if (reminderEnabled) await _scheduleReminder();
     _loaded = true;
@@ -102,10 +99,12 @@ class AppController extends ChangeNotifier {
       final earliest = weekStart.isBefore(yearStart) ? weekStart : yearStart;
 
       final measured = await _catchUp(
+        request: request,
         instant: instant,
         offset: offset,
         todayDate: todayDate,
       );
+      if (request != _request) return;
       final todayDay =
           measured ??
           UsageDay(localDateKey: todayKey, status: UsageStatus.unavailable);
@@ -152,15 +151,19 @@ class AppController extends ChangeNotifier {
   }
 
   Future<UsageDay?> _catchUp({
+    required int request,
     required DateTime instant,
     required Duration offset,
     required DateTime todayDate,
   }) async {
     final goalMinutes = goal?.minutes;
-    if (goalMinutes == null) return null;
+    final source = _source;
+    if (goalMinutes == null || source == null) return null;
     if (isAndroid && readerPackage == null) return null;
-    final coordinator = _coordinator ??= RefreshCoordinator(
-      source: _sourceFor(readerPackage),
+    // Each refresh measures through its own guard, so a superseded one cannot
+    // store minutes even while it is still waiting on the old reader.
+    final coordinator = RefreshCoordinator(
+      source: _SupersededSource(source, () => request == _request),
       store: store,
     );
     final installDate = DateTime.tryParse(
@@ -181,6 +184,7 @@ class AppController extends ChangeNotifier {
       !date.isAfter(todayDate);
       date = date.add(const Duration(days: 1))
     ) {
+      if (request != _request) return null;
       final day = await coordinator.refresh(
         DayWindow(
           localDateKey: _dateKey(date),
@@ -204,14 +208,13 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setReader(String package, String label) async {
+    // Supersede in-flight measurements before the first await (R17).
+    _request++;
     readerPackage = package;
     readerLabel = label;
     await store.writeSetting(Setting.readerPackage, package);
     await store.writeSetting(Setting.readerLabel, label);
-    _coordinator = RefreshCoordinator(
-      source: _sourceFor(package),
-      store: store,
-    );
+    _source = _sourceFor(package);
     await refresh();
     await _scheduleReminder();
   }
@@ -264,4 +267,23 @@ class AppController extends ChangeNotifier {
 
   static String _dateKey(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+}
+
+/// Drops a measurement whose refresh was superseded, so an old reader cannot
+/// write minutes after the user picks another one.
+class _SupersededSource implements UsageSource {
+  _SupersededSource(this._source, this._isCurrent);
+
+  final UsageSource _source;
+  final bool Function() _isCurrent;
+
+  @override
+  bool get countsAsMeasurement => _source.countsAsMeasurement;
+
+  @override
+  Future<UsageDay> readDay(DayWindow day) async {
+    final measured = await _source.readDay(day);
+    if (_isCurrent()) return measured;
+    return UsageDay(localDateKey: day.localDateKey, status: UsageStatus.pending);
+  }
 }

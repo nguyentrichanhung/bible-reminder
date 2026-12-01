@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import 'app/app_controller.dart';
 import 'data/local_store.dart';
+import 'data/reminder_channel.dart';
 import 'data/usage_source_factory.dart';
 import 'screens/album_screen.dart';
 import 'screens/community_screen.dart';
@@ -10,6 +11,7 @@ import 'screens/goal_setup_screen.dart';
 import 'screens/journal_screen.dart';
 import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
+import 'ui/format.dart';
 import 'ui/strings.dart';
 
 Future<void> main() => startApp(LocalStore.open);
@@ -38,18 +40,19 @@ Future<void> startApp(Future<LocalStore> Function() openStore) async {
     );
     return;
   }
-  runApp(
-    MyApp(
-      controller: AppController(
-        store: store,
-        sourceFor: (readerPackage) => createUsageSource(
-          platform: defaultTargetPlatform,
-          readerPackage: readerPackage,
-        ),
-      ),
-    ),
-  );
+  runApp(MyApp(controller: createAppController(store)));
 }
+
+/// The production wiring: one controller per app launch, with the real
+/// platform channels.
+AppController createAppController(LocalStore store) => AppController(
+  store: store,
+  sourceFor: (readerPackage) => createUsageSource(
+    platform: defaultTargetPlatform,
+    readerPackage: readerPackage,
+  ),
+  reminder: ReminderChannel(),
+);
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key, required this.controller});
@@ -120,8 +123,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         0 => TodayScreen(
           goal: goal,
           usage: controller.today,
-          month: _storedTotal(controller.monthSeconds),
-          year: _storedTotal(controller.yearSeconds),
+          month: formatDuration(controller.monthSeconds),
+          year: formatDuration(controller.yearSeconds),
           onEdit: () => setState(() => _editing = true),
           onJournal: () => setState(() => _tab = 1),
         ),
@@ -157,7 +160,3 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     );
   }
 }
-
-// The shell keeps the pre-redesign totals copy until the new Today screen lands.
-String _storedTotal(int seconds) =>
-    seconds == 0 ? 'chưa có số liệu' : '${seconds ~/ 60} phút';

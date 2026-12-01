@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
+import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
 import 'package:bible_reminder/ui/strings.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -64,28 +66,70 @@ void main() {
     expect(find.text('Thiết lập mục tiêu'), findsOneWidget);
     expect(find.text('Tiếp tục'), findsOneWidget);
   });
-  testWidgets('saving the first goal completes onboarding and shows the shell', (
+  testWidgets(
+    'saving the first goal completes onboarding and shows the shell',
+    (tester) async {
+      final app = controller();
+      await tester.runAsync(() async {
+        await tester.pumpWidget(MyApp(controller: app));
+        await app.load();
+      });
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.enterText(find.byType(TextField), '20');
+        await tester.tap(find.text('Tiếp tục'));
+        // The save writes to a real store, so let its futures complete off the
+        // fake-async zone.
+        for (var waits = 0; waits < 100 && !app.onboardingDone; waits++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await tester.pump();
+        }
+      });
+      await tester.pumpAndSettle();
+      expect(app.onboardingDone, isTrue);
+      expect(find.text('Mục tiêu: 20 phút'), findsOneWidget);
+      expect(find.text(S.tabs.first), findsWidgets);
+    },
+  );
+  testWidgets('the production controller carries the reminder channel', (
     tester,
   ) async {
-    final app = controller();
+    late Directory dir;
+    late LocalStore store;
     await tester.runAsync(() async {
-      await tester.pumpWidget(MyApp(controller: app));
-      await app.load();
+      dir = await Directory.systemTemp.createTemp();
+      store = await LocalStore.open(
+        databaseFactory: databaseFactoryFfi,
+        path: '${dir.path}/app.db',
+      );
+      await store.saveGoal(Goal.parse('20')!);
+      await store.writeSetting(Setting.readerPackage, 'com.reader');
+      await store.writeSetting(Setting.reminderEnabled, '1');
+      await store.writeSetting(Setting.reminderMinutes, '390');
     });
-    await tester.pumpAndSettle();
-    await tester.runAsync(() async {
-      await tester.enterText(find.byType(TextField), '20');
-      await tester.tap(find.text('Tiếp tục'));
-      // The save writes to a real store, so let its futures complete off the
-      // fake-async zone.
-      for (var waits = 0; waits < 100 && !app.onboardingDone; waits++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-      }
+    addTearDown(() async {
+      await store.close();
+      await dir.delete(recursive: true);
     });
-    await tester.pumpAndSettle();
-    expect(app.onboardingDone, isTrue);
-    expect(find.text('Mục tiêu: 20 phút'), findsOneWidget);
-    expect(find.text(S.tabs.first), findsWidgets);
+    const reminder = MethodChannel('vn.biblereminder/reminder');
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(reminder, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(reminder, null),
+    );
+
+    await tester.runAsync(() => createAppController(store).load());
+
+    expect(calls.map((call) => call.method), contains('schedule'));
+    final arguments = calls.firstWhere((call) => call.method == 'schedule');
+    expect(arguments.arguments, containsPair('hour', 6));
+    expect(arguments.arguments, containsPair('minute', 30));
+    expect(arguments.arguments, containsPair('package', 'com.reader'));
+    expect(arguments.arguments, containsPair('goalMinutes', 20));
   });
 }

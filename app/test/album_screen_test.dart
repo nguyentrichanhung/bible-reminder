@@ -20,9 +20,11 @@ class MeasuredSource implements UsageSource {
   final bool countsAsMeasurement;
   final int seconds;
   final bool fail;
+  int calls = 0;
 
   @override
   Future<UsageDay> readDay(DayWindow day) async {
+    calls++;
     if (fail) throw StateError('refresh failed');
     return UsageDay(
       localDateKey: day.localDateKey,
@@ -110,18 +112,21 @@ void main() {
           );
           await store.save(Goal.parse('15')!);
           await store.writeSetting(Setting.onboardingDone, '1');
+          await store.writeSetting(Setting.readerPackage, 'reader');
+          await store.writeSetting(Setting.installDate, '2026-01-01');
         });
         addTearDown(() async {
           await store.close();
           await dir.delete(recursive: true);
         });
+        final source = MeasuredSource(
+          countsAsMeasurement: false,
+          seconds: 10800,
+          fail: fails,
+        );
         final controller = AppController(
           store: store,
-          sourceFor: (_) => MeasuredSource(
-            countsAsMeasurement: false,
-            seconds: 10800,
-            fail: fails,
-          ),
+          sourceFor: (_) => source,
           clock: () => DateTime(2026),
           platform: TargetPlatform.android,
         );
@@ -138,6 +143,7 @@ void main() {
           expect(find.textContaining('mảnh'), findsNothing);
           expect(find.textContaining('phút'), findsNothing);
         } else {
+          expect(source.calls, greaterThan(0));
           expect(find.text('Đã hoàn tất 0/3 tranh'), findsOneWidget);
           expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
           final days = await tester.runAsync(
