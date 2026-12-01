@@ -48,11 +48,17 @@ class TodayScreen extends StatefulWidget {
 class _TodayScreenState extends State<TodayScreen> {
   bool _opening = false;
 
-  /// Marks every unseen code as seen, then shows the newest one as a card.
-  /// A failed write keeps the notice up so the tap can be tried again.
+  /// Shows the newest unseen milestone first, then marks the rest seen, so a
+  /// write that never finishes cannot consume a card the user has not seen.
   Future<void> _openMilestone(Milestone newest, Set<String> unseen) async {
-    if (_opening) return;
+    final album = widget.controller.album;
+    if (_opening || album == null) return;
     setState(() => _opening = true);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MilestoneScreen(code: newest.code, album: album),
+      ),
+    );
     try {
       await widget.controller.markSeen(unseen);
     } catch (_) {
@@ -60,17 +66,9 @@ class _TodayScreenState extends State<TodayScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text(S.cantSave)));
       }
-      return;
     } finally {
       if (mounted) setState(() => _opening = false);
     }
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            MilestoneScreen(code: newest.code, album: widget.controller.album!),
-      ),
-    );
   }
 
   Future<void> _openUsageAccess() async {
@@ -175,11 +173,17 @@ class _TodayScreenState extends State<TodayScreen> {
             ..._statusAction(today?.status),
           ] else ...[
             const SizedBox(height: 12),
+            // One paragraph so the goal tail keeps the figure's baseline and
+            // drops to a second line by itself at large text sizes.
             Text.rich(
+              key: const ValueKey('today-minutes'),
               TextSpan(
                 children: [
                   TextSpan(text: '$minutes', style: TypeStyles.display),
-                  TextSpan(text: ' / $goalMinutes min', style: _figureTail),
+                  TextSpan(
+                    text: ' ${S.perGoal(goalMinutes)}',
+                    style: _figureTail,
+                  ),
                 ],
               ),
             ),

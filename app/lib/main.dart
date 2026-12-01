@@ -64,10 +64,10 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  final _navigator = GlobalKey<NavigatorState>();
   int _tab = 0;
   bool _editing = false;
   bool _savingEdit = false;
-  bool _choosingApp = false;
   bool _savingApp = false;
 
   @override
@@ -100,6 +100,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'Bible Reminder',
       theme: editorialTheme,
+      navigatorKey: _navigator,
       home: !controller.loaded && !controller.loadFailed
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : controller.loadFailed
@@ -121,9 +122,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       await controller.saveGoal(value);
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(S.cantSave)));
       }
       return;
     } finally {
@@ -132,24 +132,46 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (mounted) setState(() => _editing = false);
   }
 
-  /// A failed write keeps the app picker up so a choice can be tried again.
-  Future<void> _saveReader(AppController controller, ReaderApp app) async {
+  /// A failed write keeps the app picker up so a choice can be tried again;
+  /// leaving the page with Back saves nothing.
+  Future<void> _saveReader(
+    BuildContext context,
+    AppController controller,
+    ReaderApp app,
+  ) async {
     if (_savingApp) return;
     _savingApp = true;
     try {
       await controller.setReader(app.package, app.label);
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text(S.cantSave)));
       }
       return;
     } finally {
       _savingApp = false;
     }
-    if (mounted) setState(() => _choosingApp = false);
+    if (context.mounted) Navigator.of(context).pop();
   }
+
+  void _chooseApp(AppController controller) => _navigator.currentState!.push(
+    MaterialPageRoute<void>(
+      builder: (context) => Scaffold(
+        appBar: AppBar(title: const Text(S.readingApp)),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ReaderPicker(
+              loadApps: listReaderApps,
+              selected: controller.readerPackage,
+              onDone: (app) => _saveReader(context, controller, app),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Widget _content(AppController controller) {
     final goal = controller.goal;
@@ -174,28 +196,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ),
       );
     }
-    if (_choosingApp) {
-      return Scaffold(
-        appBar: AppBar(title: const Text(S.readingApp)),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ReaderPicker(
-              loadApps: listReaderApps,
-              selected: controller.readerPackage,
-              onDone: (app) => _saveReader(controller, app),
-            ),
-          ),
-        ),
-      );
-    }
     return Scaffold(
       body: switch (_tab) {
         0 => TodayScreen(
           controller: controller,
           onEditGoal: () => setState(() => _editing = true),
           onSettings: () {},
-          onChooseApp: () => setState(() => _choosingApp = true),
+          onChooseApp: () => _chooseApp(controller),
           onOpenPainting: () => setState(() => _tab = 2),
         ),
         1 => JournalScreen(
@@ -209,23 +216,28 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ),
         _ => const CommunityScreen(),
       },
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
-        destinations: [
-          for (final (index, label) in S.tabs.indexed)
-            NavigationDestination(
-              icon: Icon(
-                const [
-                  Icons.today_outlined,
-                  Icons.book_outlined,
-                  Icons.image_outlined,
-                  Icons.people_outline,
-                ][index],
+      // Four labels do not fit 320dp at 2.0 text, so the bar keeps its own
+      // scale; the screen behind it still follows the system setting.
+      bottomNavigationBar: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.0,
+        child: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (index) => setState(() => _tab = index),
+          destinations: [
+            for (final (index, label) in S.tabs.indexed)
+              NavigationDestination(
+                icon: Icon(
+                  const [
+                    Icons.today_outlined,
+                    Icons.book_outlined,
+                    Icons.image_outlined,
+                    Icons.people_outline,
+                  ][index],
+                ),
+                label: label,
               ),
-              label: label,
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -5,19 +5,25 @@ abstract final class S {
   static const goalTitle = 'How long do you want to read each day?';
   static const minutes = 'minutes';
   static const goalError = 'Enter a number from 1 to 180';
-  static const decrease = 'Decrease by one minute', increase = 'Increase by one minute';
+  static const decrease = 'Decrease by one minute',
+      increase = 'Increase by one minute';
   static const readerTitle = 'Where do you read your Bible?';
   static const showAllApps = 'Show all apps', noApps = 'No apps found';
-  static String accessTitle(String app) => 'Let Bible Reminder see your time in $app';
-  static const accessBody = 'Android calls this Usage access. Only the minutes for the app you picked are counted, and they stay on this phone.';
-  static const inSettings = 'In Settings', accessPath = 'Bible Reminder → Permit usage access';
+  static String accessTitle(String app) =>
+      'Let Bible Reminder see your time in $app';
+  static const accessBody =
+      'Android calls this Usage access. Only the minutes for the app you picked are counted, and they stay on this phone.';
+  static const inSettings = 'In Settings',
+      accessPath = 'Bible Reminder → Permit usage access';
   static const notNow = 'Not now';
   static const reminderTitle = 'When should we remind you?';
   static const everyDay = 'every day';
-  static const reminderQuiet = "On days you've already reached your goal, the reminder stays quiet.";
+  static const reminderQuiet =
+      "On days you've already reached your goal, the reminder stays quiet.";
   static const turnOnReminder = 'Turn on reminder', skip = 'Skip';
   // Today
   static String goalPill(int m) => 'Goal $m min';
+  static String perGoal(int goal) => '/ $goal min';
   static String leftToday(int m) => '$m min left today';
   static const goalReached = 'Goal reached';
   static String overGoal(int m) => '$m min over goal';
@@ -25,8 +31,10 @@ abstract final class S {
   static const notReady = "Today's time isn't ready yet";
   static const cantMeasure = "Can't measure on this device";
   static const reportOnly = 'Shown in your iPhone Screen Time report';
-  static const readerMissing = "Your reading app isn't installed", chooseApp = 'Choose app';
-  static String pieceAway(String title, int piece, String t) => '$title · Piece $piece of 3 · $t away';
+  static const readerMissing = "Your reading app isn't installed",
+      chooseApp = 'Choose app';
+  static String pieceAway(String title, int piece, String t) =>
+      '$title · Piece $piece of 3 · $t away';
   static const allComplete = 'All 12 paintings complete';
   static const thisMonth = 'This month', thisYear = 'This year';
   static const newMilestone = 'New milestone';
@@ -40,10 +48,12 @@ abstract final class S {
   static const periods = ['Week', 'Month', 'Year'];
   static String reachedOn(int n) => 'goal reached on ${days(n)}';
   static String soFar(String period) => '$period so far';
-  static const legend = 'Filled = goal reached · ring = some reading · plain = no data';
+  static const legend =
+      'Filled = goal reached · ring = some reading · plain = no data';
   static const today = 'Today', noData = 'No data', partial = 'partial';
   // Album
-  static String albumSummary(int done, String total) => '$done of 12 paintings · $total read';
+  static String albumSummary(int done, String total) =>
+      '$done of 12 paintings · $total read';
   static String toGo(String t) => '$t to go';
   static const locked = 'Locked', milestones = 'Milestones';
   static String setPosition(String set, int i) => '$set · $i of 3';
@@ -52,10 +62,17 @@ abstract final class S {
   static String completedOn(String date) => 'Completed $date';
   static String toNextPiece(String t) => '$t to the next piece';
   // Settings
-  static const settings = 'Settings', reading = 'Reading', reminder = 'Reminder', about = 'About';
-  static const dailyGoal = 'Daily goal', readingApp = 'Reading app', usageAccess = 'Usage access';
+  static const settings = 'Settings',
+      reading = 'Reading',
+      reminder = 'Reminder',
+      about = 'About';
+  static const dailyGoal = 'Daily goal',
+      readingApp = 'Reading app',
+      usageAccess = 'Usage access';
   static const on = 'On', off = 'Off';
-  static const dailyReminder = 'Daily reminder', time = 'Time', version = 'Version';
+  static const dailyReminder = 'Daily reminder',
+      time = 'Time',
+      version = 'Version';
   // Errors and placeholders
   static const cantOpenData = "Can't open the data on this phone";
   static const cantOpenSettings = "Can't open Settings";

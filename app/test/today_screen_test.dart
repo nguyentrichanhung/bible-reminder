@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bible_reminder/app/app_controller.dart';
@@ -5,6 +6,7 @@ import 'package:bible_reminder/data/android_usage_source.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/data/usage_source_factory.dart';
+import 'package:bible_reminder/domain/album.dart';
 import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
@@ -12,7 +14,6 @@ import 'package:bible_reminder/main.dart';
 import 'package:bible_reminder/screens/album_screen.dart';
 import 'package:bible_reminder/screens/start_screen.dart';
 import 'package:bible_reminder/screens/today_screen.dart';
-import 'package:bible_reminder/ui/editorial_theme.dart';
 import 'package:bible_reminder/ui/format.dart';
 import 'package:bible_reminder/ui/strings.dart';
 import 'package:bible_reminder/ui/widgets/milestone_card.dart';
@@ -49,6 +50,73 @@ class FakeSource implements UsageSource {
 // The journal screen and its copy are rewritten in Task 10.
 const rewrittenInTask10 = true;
 
+/// Delays `markMilestonesSeen` so a test can see what happens while the write
+/// is still in flight.
+class GatedMarkStore implements LocalStore {
+  GatedMarkStore(this._inner);
+
+  final LocalStore _inner;
+  Completer<void>? markGate;
+  int markCalls = 0;
+  Set<String>? marked;
+
+  @override
+  Future<void> markMilestonesSeen(Set<String> codes) async {
+    markCalls++;
+    final gate = markGate;
+    if (gate != null) await gate.future;
+    await _inner.markMilestonesSeen(codes);
+    marked = codes;
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+  @override
+  Future<Goal?> load() => _inner.load();
+  @override
+  Future<void> save(Goal goal) => _inner.save(goal);
+  @override
+  Future<Goal?> loadGoal() => _inner.loadGoal();
+  @override
+  Future<void> saveGoal(Goal goal) => _inner.saveGoal(goal);
+  @override
+  Future<String?> readSetting(String key) => _inner.readSetting(key);
+  @override
+  Future<void> writeSetting(String key, String? value) =>
+      _inner.writeSetting(key, value);
+  @override
+  Future<Duration> reportingOffset(Duration deviceOffset) =>
+      _inner.reportingOffset(deviceOffset);
+  @override
+  Future<UsageDay> upsertMeasuredDay(
+    UsageDay day, {
+    required int goalMinutes,
+    required bool isToday,
+    required DateTime now,
+  }) => _inner.upsertMeasuredDay(
+    day,
+    goalMinutes: goalMinutes,
+    isToday: isToday,
+    now: now,
+  );
+  @override
+  Future<Album> readAlbum({DateTime? now}) => _inner.readAlbum(now: now);
+  @override
+  Future<int> totalSeconds() => _inner.totalSeconds();
+  @override
+  Future<int> goalDays() => _inner.goalDays();
+  @override
+  Future<List<Milestone>> readMilestones() => _inner.readMilestones();
+  @override
+  Future<List<UsageDay>> readDays(String fromDateKey, String untilDateKey) =>
+      _inner.readDays(fromDateKey, untilDateKey);
+  @override
+  Future<Set<String>> readUnlockedPieces() => _inner.readUnlockedPieces();
+  @override
+  Future<void> unlockPieces(Set<String> pieceIds) =>
+      _inner.unlockPieces(pieceIds);
+}
+
 void main() {
   sqfliteFfiInit();
   late Directory dir;
@@ -68,6 +136,8 @@ void main() {
 
   late AppController controller;
 
+  final figure = find.byKey(const ValueKey('today-minutes'));
+
   Future<void> settle(WidgetTester tester) async {
     await tester.pump();
   }
@@ -81,12 +151,12 @@ void main() {
     DateTime? date,
     DateTime Function()? clock,
     Duration Function()? deviceOffset,
-    bool withShell = true,
+    LocalStore Function(LocalStore)? wrapStore,
   }) async {
     final effectiveClock = clock ?? () => date ?? DateTime(2026, 1, 1);
     source.measuredDateKey ??= key(effectiveClock());
     controller = AppController(
-      store: store,
+      store: wrapStore?.call(store) ?? store,
       sourceFor: (_) => source,
       clock: effectiveClock,
       deviceOffset: deviceOffset,
@@ -99,22 +169,7 @@ void main() {
       await store.writeSetting(Setting.installDate, '2020-01-01');
       await store.writeSetting(Setting.onboardingDone, '1');
       await controller.load();
-      await tester.pumpWidget(
-        withShell
-            ? MyApp(controller: controller)
-            : MaterialApp(
-                theme: editorialTheme,
-                home: Scaffold(
-                  body: TodayScreen(
-                    controller: controller,
-                    onEditGoal: () {},
-                    onSettings: () {},
-                    onChooseApp: () {},
-                    onOpenPainting: () {},
-                  ),
-                ),
-              ),
-      );
+      await tester.pumpWidget(MyApp(controller: controller));
     });
     await settle(tester);
   }
@@ -159,6 +214,7 @@ void main() {
   ) async {
     await show(tester, FakeSource(UsageStatus.measured, 14 * 60));
     expect(find.text('14 / 20 min'), findsOneWidget);
+    expect(figure, findsOneWidget);
     expect(find.text(S.leftToday(6)), findsOneWidget);
     expect(find.text(longDate(controller.anchor!)), findsOneWidget);
     expect(
@@ -204,7 +260,7 @@ void main() {
     ) async {
       await show(tester, FakeSource(entry.$1));
       expect(find.text(entry.$2), findsOneWidget);
-      expect(find.textContaining('/ 20 min'), findsNothing);
+      expect(figure, findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
     });
   }
@@ -224,7 +280,7 @@ void main() {
 
     await show(tester, FakeSource(UsageStatus.permissionMissing));
     expect(find.text(S.allowAccess), findsOneWidget);
-    expect(find.textContaining('/ 20 min'), findsNothing);
+    expect(figure, findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
 
     await tester.tap(find.text(S.openSettings));
@@ -232,14 +288,23 @@ void main() {
     expect(calls.single.method, 'openUsageAccessSettings');
   });
 
-  testWidgets('reader missing shows choose app', (tester) async {
+  testWidgets('reader missing opens the picker and back changes nothing', (
+    tester,
+  ) async {
     await show(tester, FakeSource(UsageStatus.readerMissing));
     expect(find.text(S.readerMissing), findsOneWidget);
-    expect(find.textContaining('/ 20 min'), findsNothing);
+    expect(figure, findsNothing);
 
     await tester.tap(find.text(S.chooseApp));
     await tester.pumpAndSettle();
     expect(find.byType(ReaderPicker), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderPicker), findsNothing);
+    expect(find.byType(TodayScreen), findsOneWidget);
+    expect(controller.readerPackage, 'reader');
   });
 
   testWidgets('unseen milestone notice opens card and marks seen', (
@@ -266,6 +331,49 @@ void main() {
     expect(find.byType(MilestoneCard), findsOneWidget);
     expect(find.text(milestoneLabel(unseen.last.code)), findsOneWidget);
 
+    final stored = await tester.runAsync(store.readMilestones);
+    expect(stored!.every((milestone) => milestone.seen), isTrue);
+  });
+
+  testWidgets('the card is shown before the codes are marked seen', (
+    tester,
+  ) async {
+    final gated = GatedMarkStore(store);
+    await show(
+      tester,
+      FakeSource(UsageStatus.measured, 20 * 60),
+      wrapStore: (_) => gated,
+    );
+    final unseen = controller.milestones.where((m) => !m.seen);
+    final codes = {for (final milestone in unseen) milestone.code};
+    expect(codes, isNotEmpty);
+    final notice = '${S.newMilestone} · ${milestoneLabel(unseen.last.code)}';
+    gated.markGate = Completer<void>();
+
+    await tester.tap(find.text(notice));
+    // The route is built on the frame after the navigator is updated.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(MilestoneCard), findsOneWidget);
+    expect(gated.markCalls, 1);
+    expect(gated.marked, isNull);
+
+    // Leaving Today while the write is still pending must not lose the tap.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.tabs[1]).last);
+    await tester.pumpAndSettle();
+    expect(find.byType(TodayScreen), findsNothing);
+
+    await tester.runAsync(() async {
+      gated.markGate!.complete();
+      for (var waits = 0; waits < 100 && gated.marked == null; waits++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(gated.marked, codes);
     final stored = await tester.runAsync(store.readMilestones);
     expect(stored!.every((milestone) => milestone.seen), isTrue);
   });
@@ -320,37 +428,33 @@ void main() {
     expect(find.text(S.allComplete), findsOneWidget);
   });
 
-  testWidgets(
-    'today fits a small screen at double text size with 48dp targets',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 568);
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.view.reset);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final semantics = tester.ensureSemantics();
+  testWidgets('the shell and today fit a small screen at double text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final semantics = tester.ensureSemantics();
 
-      // The screen alone: the shell's tab bar has its own size budget.
-      await show(
-        tester,
-        FakeSource(UsageStatus.measured, 14 * 60),
-        withShell: false,
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.text('14 / 20 min'), findsOneWidget);
-      expect(find.bySemanticsLabel(S.settings), findsOneWidget);
-      expect(
-        tester.getSize(find.bySemanticsLabel(S.settings)),
-        const Size(48, 48),
-      );
-      final pill = find.ancestor(
-        of: find.text(S.goalPill(20)),
-        matching: find.byType(InkWell),
-      );
-      expect(tester.getSize(pill.first).height, greaterThanOrEqualTo(48));
-      semantics.dispose();
-    },
-  );
+    await show(tester, FakeSource(UsageStatus.measured, 14 * 60));
+    expect(tester.takeException(), isNull);
+    expect(find.text('14 / 20 min'), findsOneWidget);
+    expect(find.text(S.tabs[0]).last, findsOneWidget);
+    expect(find.text(S.tabs[3]).last, findsOneWidget);
+    expect(find.bySemanticsLabel(S.settings), findsOneWidget);
+    expect(
+      tester.getSize(find.bySemanticsLabel(S.settings)),
+      const Size(48, 48),
+    );
+    final pill = find.ancestor(
+      of: find.text(S.goalPill(20)),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(pill.first).height, greaterThanOrEqualTo(48));
+    semantics.dispose();
+  });
 
   testWidgets(
     'tab return does not refresh; resume refreshes and discards stale today',
