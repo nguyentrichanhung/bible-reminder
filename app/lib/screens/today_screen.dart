@@ -322,10 +322,11 @@ class _Stat extends StatelessWidget {
   const _Stat({required this.label, required this.seconds});
 
   final String label;
-  final int seconds;
+  final int? seconds;
 
   @override
   Widget build(BuildContext context) {
+    final value = seconds;
     return Container(
       padding: const EdgeInsets.only(top: 8),
       decoration: const BoxDecoration(
@@ -336,7 +337,10 @@ class _Stat extends StatelessWidget {
         children: [
           Text(label, style: _mutedLabel),
           const SizedBox(height: 4),
-          Text(formatDuration(seconds), style: _statValue),
+          Text(
+            value == null ? S.noData : formatDuration(value),
+            style: _statValue,
+          ),
         ],
       ),
     );

@@ -45,8 +45,8 @@ class AppController extends ChangeNotifier {
   DateTime? anchor;
   Duration reportingOffset = Duration.zero;
   Album? album;
-  int monthSeconds = 0;
-  int yearSeconds = 0;
+  int? monthSeconds;
+  int? yearSeconds;
   List<Milestone> milestones = const [];
 
   bool get isAndroid => _platform == TargetPlatform.android;
@@ -122,11 +122,16 @@ class AppController extends ChangeNotifier {
         _dateKey(tomorrow),
       );
       // R26: every stored measured row counts, today's included; the status
-      // only decides whether Today may show a figure.
-      int total(String fromKey) => [
-        for (final day in stored)
-          if (day.localDateKey.compareTo(fromKey) >= 0) day.seconds!,
-      ].fold(0, (sum, seconds) => sum + seconds);
+      // only decides whether Today may show a figure. An empty period has no
+      // total at all, so Today says no data instead of a measured zero.
+      int? total(String fromKey) {
+        final rows = [
+          for (final day in stored)
+            if (day.localDateKey.compareTo(fromKey) >= 0) day.seconds!,
+        ];
+        if (rows.isEmpty) return null;
+        return rows.fold<int>(0, (sum, seconds) => sum + seconds);
+      }
       // R27: the journal keeps today's stored measurement when today cannot
       // be measured right now; only the Today card follows the live status.
       final storedToday = stored

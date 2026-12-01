@@ -280,8 +280,8 @@ void main() {
     expect(controller.today!.seconds, isNull);
     expect(source.askedKeys, isEmpty);
     expect(await store.readDays('2026-01-01', '2027-01-01'), isEmpty);
-    expect(controller.monthSeconds, 0);
-    expect(controller.yearSeconds, 0);
+    expect(controller.monthSeconds, isNull);
+    expect(controller.yearSeconds, isNull);
   });
 
   test(

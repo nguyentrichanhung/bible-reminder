@@ -99,7 +99,7 @@ void main() {
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(find.byKey(const ValueKey('today-minutes')), findsNothing);
-        expect(find.text(formatDuration(0)), findsNWidgets(2));
+        expect(find.text(S.noData), findsNWidgets(2));
         await tester.tap(find.text(S.tabs[1]).last);
         await tester.pumpAndSettle();
         expect(find.text(S.noData), findsNWidgets(8));

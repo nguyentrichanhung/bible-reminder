@@ -397,10 +397,15 @@ void main() {
     expect(find.text(formatDuration(15120)), findsOneWidget);
   });
 
-  testWidgets('month and year show 0 min when nothing was measured', (
+  testWidgets('month and year show no data when nothing was measured', (
     tester,
   ) async {
     await show(tester, FakeSource(UsageStatus.permissionMissing));
+    expect(find.text(S.noData), findsNWidgets(2));
+  });
+
+  testWidgets('a measured zero still reads 0 min', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 0));
     expect(find.text(formatDuration(0)), findsNWidgets(2));
   });
 
