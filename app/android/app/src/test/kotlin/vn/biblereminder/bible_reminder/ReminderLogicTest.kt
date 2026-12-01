@@ -18,8 +18,28 @@ class ReminderLogicTest {
         assertEquals(at(28, 7, 0), ReminderLogic.nextTrigger(at(28, 6, 59), 7, 0, berlin))
     }
 
-    @Test fun nextTriggerAtTheExactMinuteIsTomorrow() {
-        assertEquals(at(29, 7, 0), ReminderLogic.nextTrigger(at(28, 7, 0), 7, 0, berlin))
+    @Test fun nextTriggerAtTheExactMinuteIsDueNow() {
+        assertEquals(at(28, 7, 0), ReminderLogic.nextTrigger(at(28, 7, 0), 7, 0, berlin))
+    }
+
+    @Test fun openingInsideTheWindowKeepsTodaysReminderDue() {
+        // 07:03 with no delivery today: the 07:00 window is still open.
+        assertEquals(at(28, 7, 3), ReminderLogic.nextTrigger(at(28, 7, 3), 7, 0, berlin))
+    }
+
+    @Test fun afterTodaysDeliveryTheNextTriggerIsTomorrow() {
+        assertEquals(at(29, 7, 0), ReminderLogic.nextTrigger(at(28, 7, 3), 7, 0, berlin, "2026-03-28"))
+    }
+
+    @Test fun aDeliveredAutumnOverlapDoesNotRepeatOnTheSameDay() {
+        // 02:30 happens at 00:30Z and again at 01:30Z on 2026-10-25; once the first
+        // was delivered, the day is done and the next trigger is the 26th.
+        val firstHalfPastTwo = Instant.parse("2026-10-25T00:30:00Z").toEpochMilli()
+        val next = ReminderLogic.nextTrigger(firstHalfPastTwo + 60_000, 2, 30, berlin, "2026-10-25")
+        assertEquals(
+            LocalDateTime.of(2026, 10, 26, 2, 30),
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(next), berlin),
+        )
     }
 
     @Test fun nextTriggerAcrossTheSpringDstChangeKeepsLocalTime() {
@@ -29,9 +49,10 @@ class ReminderLogicTest {
 
     @Test fun nextTriggerUsesTheSecondOffsetOfAnAutumnOverlap() {
         // Europe/Berlin 2026-10-25: 02:30 happens at 00:30Z (CEST) and again at 01:30Z (CET).
+        // 01:00Z is past the 10-minute window of the first, so the second is next.
         val firstHalfPastTwo = Instant.parse("2026-10-25T00:30:00Z").toEpochMilli()
         val secondHalfPastTwo = Instant.parse("2026-10-25T01:30:00Z").toEpochMilli()
-        assertEquals(secondHalfPastTwo, ReminderLogic.nextTrigger(firstHalfPastTwo + 60_000, 2, 30, berlin))
+        assertEquals(secondHalfPastTwo, ReminderLogic.nextTrigger(firstHalfPastTwo + 30 * 60_000, 2, 30, berlin))
     }
 
     @Test fun shouldNotifyOnlyBelowTheGoal() {

@@ -16,30 +16,49 @@ import androidx.core.app.NotificationCompat
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.math.ceil
 
 object ReminderLogic {
+    const val WINDOW_MILLIS = 10 * 60_000L
+
     /**
-     * The earliest instant strictly after [nowMillis] whose local time is [hour]:[minute].
-     * In an autumn overlap the second occurrence is a candidate too.
+     * The next instant the reminder is due: the local [hour]:[minute] on the
+     * first date that is not [lastFiredDate]. A time that has just passed is
+     * still due while its 10-minute window is open, so opening the app at 07:03
+     * does not lose today's 07:00 reminder; in an autumn overlap both offsets
+     * are candidates, but only for one local date.
      */
-    fun nextTrigger(nowMillis: Long, hour: Int, minute: Int, zone: ZoneId): Long {
+    fun nextTrigger(
+        nowMillis: Long,
+        hour: Int,
+        minute: Int,
+        zone: ZoneId,
+        lastFiredDate: String?,
+    ): Long {
         val now = Instant.ofEpochMilli(nowMillis)
         var date = now.atZone(zone).toLocalDate()
         while (true) {
-            val local = date.atTime(hour, minute)
-            val offsets = zone.rules.getValidOffsets(local)
-            val candidates = if (offsets.isEmpty()) {
-                listOf(local.atZone(zone).toInstant()) // spring gap: shift past the missing hour
-            } else {
-                offsets.map { local.toInstant(it) }
+            if (date.toString() != lastFiredDate) {
+                val local = date.atTime(hour, minute)
+                val offsets = zone.rules.getValidOffsets(local)
+                val candidates = if (offsets.isEmpty()) {
+                    listOf(local.atZone(zone).toInstant()) // spring gap: shift past the missing hour
+                } else {
+                    offsets.map { local.toInstant(it) }
+                }
+                candidates.filter { it.isAfter(now) }.minOrNull()?.let { return it.toEpochMilli() }
+                if (candidates.any { !it.isBefore(now.minusMillis(WINDOW_MILLIS)) }) return nowMillis
             }
-            candidates.filter { it.isAfter(now) }.minOrNull()?.let { return it.toEpochMilli() }
             date = date.plusDays(1)
         }
     }
+
+    /** Convenience for callers with no delivery history. */
+    fun nextTrigger(nowMillis: Long, hour: Int, minute: Int, zone: ZoneId): Long =
+        nextTrigger(nowMillis, hour, minute, zone, null)
 
     fun shouldNotify(seconds: Long?, goalMinutes: Int): Boolean =
         seconds == null || seconds < goalMinutes * 60L
@@ -63,7 +82,6 @@ object ReminderLogic {
 
 object ReminderScheduler {
     private const val PREFS = "reminder"
-    private const val WINDOW_MILLIS = 10 * 60_000L
 
     fun preferences(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -88,9 +106,10 @@ object ReminderScheduler {
             prefs.getInt("hour", 0),
             prefs.getInt("minute", 0),
             ZoneId.systemDefault(),
+            prefs.getString("lastFiredDate", null),
         )
         context.getSystemService(AlarmManager::class.java)
-            .setWindow(AlarmManager.RTC_WAKEUP, trigger, WINDOW_MILLIS, alarm(context))
+            .setWindow(AlarmManager.RTC_WAKEUP, trigger, ReminderLogic.WINDOW_MILLIS, alarm(context))
     }
 
     /** R30: today's stored credit, sent after every refresh that stored a day. */
@@ -221,6 +240,11 @@ class ReminderReceiver : BroadcastReceiver() {
     private fun notifyIfBehind(context: Context) {
         val prefs = ReminderScheduler.preferences(context)
         if (!prefs.getBoolean("enabled", false)) return
+        // R31: record the delivery first, so reopening the app (or a second alarm
+        // in an autumn overlap) never fires the same local day twice.
+        prefs.edit()
+            .putString("lastFiredDate", LocalDate.now(ZoneId.systemDefault()).toString())
+            .apply()
         val packageName = prefs.getString("package", null)
         val goalMinutes = prefs.getInt("goalMinutes", 0)
         val offsetSeconds = prefs.getInt("offsetSeconds", 0)
