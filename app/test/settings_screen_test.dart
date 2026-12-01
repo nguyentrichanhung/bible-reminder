@@ -62,8 +62,13 @@ class FakeReminder extends ReminderChannel {
     ));
   }
 
+  bool failCancel = false;
+
   @override
-  Future<void> cancel() async => cancels++;
+  Future<void> cancel() async {
+    if (failCancel) throw StateError('cancel failed');
+    cancels++;
+  }
 
   @override
   Future<bool> requestPermission() async => granted;
@@ -77,8 +82,15 @@ class FailingReminderStore implements LocalStore {
   final LocalStore _inner;
   bool failReminderWrites = false;
 
+  /// Fails only the next write of this key, so earlier writes have landed.
+  String? failOnceKey;
+
   @override
   Future<void> writeSetting(String key, String? value) async {
+    if (key == failOnceKey) {
+      failOnceKey = null;
+      throw StateError('second reminder write failed');
+    }
     if (failReminderWrites &&
         (key == Setting.reminderEnabled || key == Setting.reminderMinutes)) {
       throw StateError('reminder write failed');
@@ -329,6 +341,37 @@ void main() {
       expect(await store.readSetting(Setting.reminderMinutes), '420');
     });
   });
+
+  for (final failure in ['second write', 'scheduling']) {
+    testWidgets('a $failure failure leaves storage on the previous reminder', (
+      tester,
+    ) async {
+      final reminder = FakeReminder();
+      final failing = FailingReminderStore(store);
+      final controller = await show(
+        tester,
+        reminderOn: true,
+        reminder: reminder,
+        wrapStore: (_) => failing,
+      );
+      if (failure == 'second write') {
+        failing.failOnceKey = Setting.reminderMinutes;
+      } else {
+        reminder.failCancel = true;
+      }
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+
+      expect(find.text(S.cantSave), findsOneWidget);
+      expect(switchOn(tester), isTrue);
+      expect(controller.reminderEnabled, isTrue);
+      await tester.runAsync(() async {
+        expect(await store.readSetting(Setting.reminderEnabled), '1');
+        expect(await store.readSetting(Setting.reminderMinutes), '420');
+      });
+    });
+  }
 
   testWidgets('back from the goal editor and reader picker saves nothing', (
     tester,

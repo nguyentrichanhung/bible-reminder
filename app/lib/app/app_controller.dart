@@ -239,12 +239,24 @@ class AppController extends ChangeNotifier {
     required bool enabled,
     required int minutes,
   }) async {
-    await store.writeSetting(Setting.reminderEnabled, enabled ? '1' : '0');
-    await store.writeSetting(Setting.reminderMinutes, '$minutes');
-    await _scheduleReminder(enabled: enabled, minutes: minutes);
+    try {
+      await _writeReminder(enabled, minutes);
+      await _scheduleReminder(enabled: enabled, minutes: minutes);
+    } catch (_) {
+      // Put storage back on the published reminder; the alarm stays as it was.
+      try {
+        await _writeReminder(reminderEnabled, reminderMinutes);
+      } catch (_) {}
+      rethrow;
+    }
     reminderEnabled = enabled;
     reminderMinutes = minutes;
     notifyListeners();
+  }
+
+  Future<void> _writeReminder(bool enabled, int minutes) async {
+    await store.writeSetting(Setting.reminderEnabled, enabled ? '1' : '0');
+    await store.writeSetting(Setting.reminderMinutes, '$minutes');
   }
 
   Future<void> _scheduleReminder({
