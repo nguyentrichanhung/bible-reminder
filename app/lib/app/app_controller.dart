@@ -339,7 +339,11 @@ class AppController extends ChangeNotifier {
   Future<void> _updateReminderToday(String dateKey, int? seconds) async {
     final channel = _reminder;
     if (!isAndroid || channel == null) return;
-    await channel.updateToday(dateKey: dateKey, seconds: seconds);
+    try {
+      await channel.updateToday(dateKey: dateKey, seconds: seconds);
+    } catch (_) {
+      // A reminder that cannot store the credit must not fail the refresh.
+    }
   }
 
   Future<void> completeOnboarding() async {

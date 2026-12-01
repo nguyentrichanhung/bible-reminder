@@ -84,14 +84,13 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   void _goTo(int step) => setState(() => _step = step);
 
   Future<void> _saveGoal(Goal goal) => _runOnce(
-    () => widget.controller.saveGoal(goal),
+    () async {
+      await widget.controller.saveGoal(goal);
+      if (!_isAndroid) await widget.controller.completeOnboarding();
+    },
     () async {
       _minutes = goal.minutes;
-      if (_isAndroid) {
-        _goTo(_readerStep);
-      } else {
-        await widget.controller.completeOnboarding();
-      }
+      if (_isAndroid) _goTo(_readerStep);
     },
   );
 
