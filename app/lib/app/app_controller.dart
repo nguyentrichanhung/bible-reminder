@@ -208,13 +208,14 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setReader(String package, String label) async {
-    // Supersede in-flight measurements before the first await (R17).
+    // Swap before the first await (R17): a refresh that starts while the
+    // choice is still being persisted must already measure with the new reader.
     _request++;
     readerPackage = package;
     readerLabel = label;
+    _source = _sourceFor(package);
     await store.writeSetting(Setting.readerPackage, package);
     await store.writeSetting(Setting.readerLabel, label);
-    _source = _sourceFor(package);
     await refresh();
     await _scheduleReminder();
   }

@@ -6,6 +6,8 @@ import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
+import 'package:bible_reminder/screens/journal_screen.dart';
+import 'package:bible_reminder/screens/today_screen.dart';
 import 'package:bible_reminder/ui/strings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -121,9 +123,22 @@ void main() {
     }
 
     expectIndicatorIsMonochrome(0);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      0,
+    );
+    expect(find.byType(TodayScreen), findsOneWidget);
+
     await tester.tap(find.text(S.tabs[1]).last);
     await tester.pumpAndSettle();
+
     expectIndicatorIsMonochrome(1);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      1,
+    );
+    expect(find.byType(TodayScreen), findsNothing);
+    expect(find.byType(JournalScreen), findsOneWidget);
   });
 
   testWidgets('invalid input reports error and does not save', (tester) async {

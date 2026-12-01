@@ -5,7 +5,10 @@ import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/reminder_channel.dart';
 import 'package:bible_reminder/data/usage_source.dart';
+import 'package:bible_reminder/domain/album.dart';
 import 'package:bible_reminder/domain/goal.dart';
+import 'package:bible_reminder/domain/journal.dart';
+import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +49,74 @@ class RecordingSource implements UsageSource {
     }
     return usage;
   }
+}
+
+/// A store that can hold the reader-choice write, so a refresh can start while
+/// the choice is still being persisted.
+class GatedStore implements LocalStore {
+  GatedStore(this._inner);
+
+  final LocalStore _inner;
+  Completer<void>? gate;
+  final writing = Completer<void>();
+
+  @override
+  Future<void> writeSetting(String key, String? value) async {
+    final held = gate;
+    if (held != null && key == Setting.readerPackage) {
+      gate = null;
+      writing.complete();
+      await held.future;
+    }
+    await _inner.writeSetting(key, value);
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+  @override
+  Future<Goal?> load() => _inner.load();
+  @override
+  Future<void> save(Goal goal) => _inner.save(goal);
+  @override
+  Future<Goal?> loadGoal() => _inner.loadGoal();
+  @override
+  Future<void> saveGoal(Goal goal) => _inner.saveGoal(goal);
+  @override
+  Future<String?> readSetting(String key) => _inner.readSetting(key);
+  @override
+  Future<Duration> reportingOffset(Duration deviceOffset) =>
+      _inner.reportingOffset(deviceOffset);
+  @override
+  Future<UsageDay> upsertMeasuredDay(
+    UsageDay day, {
+    required int goalMinutes,
+    required bool isToday,
+    required DateTime now,
+  }) => _inner.upsertMeasuredDay(
+    day,
+    goalMinutes: goalMinutes,
+    isToday: isToday,
+    now: now,
+  );
+  @override
+  Future<Album> readAlbum({DateTime? now}) => _inner.readAlbum(now: now);
+  @override
+  Future<int> totalSeconds() => _inner.totalSeconds();
+  @override
+  Future<int> goalDays() => _inner.goalDays();
+  @override
+  Future<List<Milestone>> readMilestones() => _inner.readMilestones();
+  @override
+  Future<void> markMilestonesSeen(Set<String> codes) =>
+      _inner.markMilestonesSeen(codes);
+  @override
+  Future<List<UsageDay>> readDays(String fromDateKey, String untilDateKey) =>
+      _inner.readDays(fromDateKey, untilDateKey);
+  @override
+  Future<Set<String>> readUnlockedPieces() => _inner.readUnlockedPieces();
+  @override
+  Future<void> unlockPieces(Set<String> pieceIds) =>
+      _inner.unlockPieces(pieceIds);
 }
 
 class FakeReminder extends ReminderChannel {
@@ -231,6 +302,45 @@ void main() {
     },
   );
 
+  test(
+    'a refresh during the reader switch measures only the new reader',
+    () async {
+      final oldReader = RecordingSource(status: UsageStatus.pending);
+      final newReader = RecordingSource(seconds: 120);
+      final gated = GatedStore(store);
+      final controller = AppController(
+        store: gated,
+        sourceFor: (readerPackage) =>
+            readerPackage == 'b' ? newReader : oldReader,
+        clock: () => DateTime.utc(2026, 12, 1, 10),
+        deviceOffset: () => Duration.zero,
+        platform: TargetPlatform.android,
+      );
+      await controller.load();
+      expect(await store.readDays('2026-11-25', '2026-12-02'), isEmpty);
+      oldReader.askedKeys.clear();
+
+      final release = Completer<void>();
+      gated.gate = release;
+      final switching = controller.setReader('b', 'Reader B');
+      await gated.writing.future;
+      expect(controller.readerPackage, 'b');
+
+      // The choice is still being persisted while this refresh runs.
+      await controller.refresh();
+
+      expect(oldReader.askedKeys, isEmpty);
+      expect(newReader.askedKeys, contains('2026-12-01'));
+      final stored = await store.readDays('2026-11-25', '2026-12-02');
+      expect(stored.map((day) => day.seconds), everyElement(120));
+
+      release.complete();
+      await switching;
+      expect(controller.readerPackage, 'b');
+      expect(controller.today!.seconds, 120);
+    },
+  );
+
   test('an old reader cannot publish or store after a reader switch', () async {
     final oldReader = RecordingSource(status: UsageStatus.pending);
     final newReader = RecordingSource(seconds: 120);
@@ -320,6 +430,7 @@ void main() {
   test('the reporting day rolls over and keeps 1 March partial', () async {
     var now = DateTime.utc(2026, 3, 1, 5);
     var offset = const Duration(hours: 7);
+    // The first read of 1 March happens early in its reporting day.
     final source = RecordingSource(seconds: 720)
       ..measuredDateKey = '2026-03-01';
     final controller = AppController(
@@ -336,20 +447,36 @@ void main() {
     expect(controller.today!.seconds, 720);
     expect(controller.reportingOffset, const Duration(hours: 7));
 
-    // Reporting midnight passes; the captured offset still applies.
+    // Reporting midnight passes; the captured offset still applies, and the
+    // still-unmeasured 1 March reading comes back pending.
     now = DateTime.utc(2026, 3, 1, 17, 1);
     offset = Duration.zero;
+    source.status = UsageStatus.pending;
+    source.seconds = null;
     await controller.refresh();
     expect(controller.today!.localDateKey, '2026-03-02');
     expect(controller.today!.status, UsageStatus.pending);
     UsageDay day(String key) =>
         controller.days.firstWhere((entry) => entry.localDateKey == key);
+    JournalBucket march1() => Journal.build(
+      JournalPeriod.day,
+      controller.anchor!,
+      controller.days,
+      reportingOffset: controller.reportingOffset,
+    ).firstWhere((bucket) => bucket.start == DateTime.utc(2026, 3, 1));
+    // The pending refresh keeps the early reading, which stays partial.
     expect(day('2026-03-01').status, UsageStatus.measured);
     expect(day('2026-03-01').seconds, 720);
+    expect(march1().seconds, 720);
+    expect(march1().hasPartialDay, isTrue);
 
+    // The next refresh measures the whole of 1 March, so it stops being partial.
+    source.status = UsageStatus.measured;
     source.seconds = 780;
     await controller.refresh();
     expect(day('2026-03-01').seconds, 780);
+    expect(march1().seconds, 780);
+    expect(march1().hasPartialDay, isFalse);
   });
 
   test('saving a goal re-evaluates today with the new goal', () async {

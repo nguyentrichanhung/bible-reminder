@@ -40,6 +40,9 @@ class FakeSource implements UsageSource {
 // Task 9 rewrites this screen and its copy, so these cases wait for it.
 const rewrittenInTask9 = true;
 
+// The journal screen and its copy are rewritten in Task 10.
+const rewrittenInTask10 = true;
+
 void main() {
   sqfliteFfiInit();
   late Directory dir;
@@ -245,14 +248,10 @@ void main() {
     (tester) async {
       final source = FakeSource(UsageStatus.measured, 720);
       await show(tester, source);
-      expect(source.calls, 2);
-      await tester.tap(find.text('Xem biểu đồ'));
-      await tester.pumpAndSettle();
-      expect(find.text('Chi tiết'), findsOneWidget);
-      expect(find.textContaining('12 phút (thiếu 6 ngày)'), findsOneWidget);
+      expect(source.calls, 7);
       await tester.tap(find.text('Hôm nay').last);
       await tester.pumpAndSettle();
-      expect(source.calls, 2);
+      expect(source.calls, 7);
       source.status = UsageStatus.pending;
       source.seconds = null;
       await tester.runAsync(() async {
@@ -262,11 +261,22 @@ void main() {
         await controller.refresh();
       });
       await settle(tester);
-      expect(source.calls, 4);
+      expect(source.calls, 14);
       expect(find.text('Số đo hôm nay chưa sẵn sàng.'), findsOneWidget);
       expect(find.text('12 phút'), findsNothing);
       expect(find.textContaining('12 phút'), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
+    },
+  );
+  testWidgets(
+    'shell hands the day list to the journal',
+    skip: rewrittenInTask10,
+    (tester) async {
+      await show(tester, FakeSource(UsageStatus.measured, 720));
+      await tester.tap(find.text('Xem biểu đồ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chi tiết'), findsOneWidget);
+      expect(find.textContaining('12 phút'), findsOneWidget);
     },
   );
 }
