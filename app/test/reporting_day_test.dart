@@ -45,7 +45,7 @@ void main() {
       await tester.runAsync(() async {
         dir = await Directory.systemTemp.createTemp();
         store = await open();
-        await store.save(Goal.parse('20')!);
+        await store.saveGoal(Goal.parse('20')!);
         await store.writeSetting(Setting.readerPackage, 'reader');
         await store.writeSetting(Setting.installDate, '2026-11-30');
       });

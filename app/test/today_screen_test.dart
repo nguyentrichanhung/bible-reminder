@@ -70,10 +70,6 @@ class GatedMarkStore implements LocalStore {
   @override
   Future<void> close() => _inner.close();
   @override
-  Future<Goal?> load() => _inner.load();
-  @override
-  Future<void> save(Goal goal) => _inner.save(goal);
-  @override
   Future<Goal?> loadGoal() => _inner.loadGoal();
   @override
   Future<void> saveGoal(Goal goal) => _inner.saveGoal(goal);
@@ -108,11 +104,6 @@ class GatedMarkStore implements LocalStore {
   @override
   Future<List<UsageDay>> readDays(String fromDateKey, String untilDateKey) =>
       _inner.readDays(fromDateKey, untilDateKey);
-  @override
-  Future<Set<String>> readUnlockedPieces() => _inner.readUnlockedPieces();
-  @override
-  Future<void> unlockPieces(Set<String> pieceIds) =>
-      _inner.unlockPieces(pieceIds);
 }
 
 void main() {
@@ -125,7 +116,7 @@ void main() {
       databaseFactory: databaseFactoryFfi,
       path: '${dir.path}/test.db',
     );
-    await store.save(Goal.parse('20')!);
+    await store.saveGoal(Goal.parse('20')!);
   });
   tearDown(() async {
     await store.close();

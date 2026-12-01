@@ -129,7 +129,7 @@ void main() {
     expect(await store.readSetting('x'), isNull);
   });
   test('goal days use each day\'s stored goal', () async {
-    await store.save(Goal.parse('20')!);
+    await store.saveGoal(Goal.parse('20')!);
     await store.upsertMeasuredDay(
       measured('2026-11-27', 900),
       goalMinutes: 15,
@@ -180,8 +180,8 @@ void main() {
       expect(original.seconds, 900);
       expect(original.observedAt, isNull);
       expect(original.goalMinutes, 42);
-      expect((await store.load())!.minutes, 42);
-      expect(await store.readUnlockedPieces(), {'seed-1'});
+      expect((await store.loadGoal())!.minutes, 42);
+      expect((await store.readAlbum()).unlockedPieceIds, {'seed-1'});
 
       await store.upsertMeasuredDay(
         measured('2026-11-30', 720),
@@ -195,7 +195,7 @@ void main() {
       )).single;
       expect(replacement.seconds, 900);
       expect(replacement.observedAt, isNull);
-      expect(await store.readUnlockedPieces(), {'seed-1'});
+      expect((await store.readAlbum()).unlockedPieceIds, {'seed-1'});
     },
   );
   test('v3 database upgrades to one combined history', () async {
@@ -364,13 +364,13 @@ void main() {
     },
   );
   test('goal survives reopening', () async {
-    await store.save(Goal.parse('42')!);
+    await store.saveGoal(Goal.parse('42')!);
     await store.close();
     store = await LocalStore.open(
       databaseFactory: databaseFactoryFfi,
       path: '${directory.path}/test.db',
     );
-    expect((await store.load())!.minutes, 42);
+    expect((await store.loadGoal())!.minutes, 42);
   });
   test('half-open calendar boundaries stay separate', () async {
     await store.upsertMeasuredDay(
@@ -421,11 +421,6 @@ void main() {
     );
     expect(await store.readDays('2026-12-01', '2026-12-02'), isEmpty);
   });
-  test('unlock is idempotent', () async {
-    await store.unlockPieces({'one', 'two'});
-    await store.unlockPieces({'one'});
-    expect(await store.readUnlockedPieces(), {'one', 'two'});
-  });
   test('album dates each piece with the upsert clock', () async {
     await store.upsertMeasuredDay(
       measured('2026-11-28', 15 * 60),
@@ -472,7 +467,7 @@ void main() {
       now: t0,
     );
     expect((await store.readAlbum()).pictures.first.revealedCount, 1);
-    await store.save(Goal.parse('30')!);
+    await store.saveGoal(Goal.parse('30')!);
     expect((await store.readAlbum()).pictures.first.revealedCount, 1);
     await store.upsertMeasuredDay(
       measured('2026-01-01', 0),
@@ -485,7 +480,7 @@ void main() {
       databaseFactory: databaseFactoryFfi,
       path: '${directory.path}/test.db',
     );
-    expect(await store.readUnlockedPieces(), contains('seed-1'));
+    expect((await store.readAlbum()).unlockedPieceIds, contains('seed-1'));
     expect((await store.readAlbum()).pictures.first.revealedCount, 1);
   });
   test('usage validation', () {

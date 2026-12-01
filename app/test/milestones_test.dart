@@ -88,7 +88,7 @@ void main() {
   });
 
   test('a day that reaches its goal records goal days', () async {
-    await store.save(Goal.parse('15')!);
+    await store.saveGoal(Goal.parse('15')!);
     await store.upsertMeasuredDay(
       measured('2026-11-28', 900),
       goalMinutes: 15,

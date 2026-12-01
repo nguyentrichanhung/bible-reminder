@@ -68,7 +68,7 @@ void main() {
             databaseFactory: databaseFactoryFfi,
             path: '${dir.path}/test.db',
           );
-          await store.save(Goal.parse('15')!);
+          await store.saveGoal(Goal.parse('15')!);
           await store.writeSetting(Setting.onboardingDone, '1');
           await store.writeSetting(Setting.installDate, '2025-01-01');
         });
@@ -109,7 +109,10 @@ void main() {
         expect(find.text(S.locked), findsWidgets);
         expect(find.textContaining('paintings ·'), findsNothing);
         expect(find.text(formatDuration(0)), findsNothing);
-        expect(await tester.runAsync(store.readUnlockedPieces), isEmpty);
+        expect(
+          (await tester.runAsync(store.readAlbum))!.unlockedPieceIds,
+          isEmpty,
+        );
         expect(
           await tester.runAsync(
             () => store.readDays('2026-01-01', '2026-01-02'),

@@ -40,7 +40,7 @@ void main() {
       databaseFactory: databaseFactoryFfi,
       path: '${dir.path}/test.db',
     );
-    await store.save(Goal.parse('20')!);
+    await store.saveGoal(Goal.parse('20')!);
   });
   tearDown(() async {
     await store.close();
@@ -58,6 +58,24 @@ void main() {
         isToday: false,
         now: now,
       );
+
+  /// Pieces unlocked before the album stored dates, the way the v1–v3 databases
+  /// left them: raw SQL, because production no longer writes undated unlocks.
+  Future<void> seedUndatedUnlocks(Set<String> pieceIds) async {
+    final path = '${dir.path}/test.db';
+    await store.close();
+    final db = await databaseFactoryFfi.openDatabase(path);
+    for (final id in pieceIds) {
+      await db.insert('unlocked_pieces', {
+        'piece_id': id,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await db.close();
+    store = await LocalStore.open(
+      databaseFactory: databaseFactoryFfi,
+      path: path,
+    );
+  }
 
   /// Loads the controller against the real store, then pumps the whole shell;
   /// `album` taps the Album tab.
@@ -254,7 +272,7 @@ void main() {
     tester,
   ) async {
     await tester.runAsync(
-      () => store.unlockPieces({'seed-1', 'seed-2', 'seed-3'}),
+      () => seedUndatedUnlocks({'seed-1', 'seed-2', 'seed-3'}),
     );
     await show(tester, album: false);
     expect(controller.album!.pictures.first.complete, isTrue);

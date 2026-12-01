@@ -125,10 +125,6 @@ class FailingStore implements LocalStore {
   @override
   Future<void> close() => _inner.close();
   @override
-  Future<Goal?> load() => _inner.load();
-  @override
-  Future<void> save(Goal goal) => _inner.save(goal);
-  @override
   Future<Goal?> loadGoal() => _inner.loadGoal();
   @override
   Future<String?> readSetting(String key) => _inner.readSetting(key);
@@ -161,11 +157,6 @@ class FailingStore implements LocalStore {
   @override
   Future<List<UsageDay>> readDays(String fromDateKey, String untilDateKey) =>
       _inner.readDays(fromDateKey, untilDateKey);
-  @override
-  Future<Set<String>> readUnlockedPieces() => _inner.readUnlockedPieces();
-  @override
-  Future<void> unlockPieces(Set<String> pieceIds) =>
-      _inner.unlockPieces(pieceIds);
 }
 
 

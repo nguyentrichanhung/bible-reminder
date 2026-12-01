@@ -4,7 +4,6 @@ import '../domain/album.dart';
 import '../domain/goal.dart';
 import '../domain/milestones.dart';
 import '../domain/usage.dart';
-import 'goal_store.dart';
 
 abstract final class Setting {
   static const readerPackage = 'reader_package';
@@ -16,7 +15,7 @@ abstract final class Setting {
   static const onboardingDone = 'onboarding_done';
 }
 
-class LocalStore implements GoalStore {
+class LocalStore {
   LocalStore._(this._db);
   final Database _db;
 
@@ -135,10 +134,7 @@ class LocalStore implements GoalStore {
       });
 
   Future<void> close() => _db.close();
-  @override
-  Future<Goal?> load() => loadGoal();
-  @override
-  Future<void> save(Goal goal) => saveGoal(goal);
+
   Future<Goal?> loadGoal() async {
     final rows = await _db.query('goal', where: 'id = ?', whereArgs: [1]);
     return rows.isEmpty ? null : Goal.parse('${rows.single['minutes']}');
@@ -322,19 +318,5 @@ class LocalStore implements GoalStore {
         goalMinutes: (row['goal_minutes'] as int?) ?? currentGoal,
       );
     }).toList();
-  }
-
-  Future<Set<String>> readUnlockedPieces() async =>
-      (await _db.query('unlocked_pieces'))
-          .map((row) => row['piece_id'] as String)
-          .toSet();
-  Future<void> unlockPieces(Set<String> pieceIds) async {
-    await _db.transaction((txn) async {
-      for (final id in pieceIds) {
-        await txn.insert('unlocked_pieces', {
-          'piece_id': id,
-        }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      }
-    });
   }
 }
