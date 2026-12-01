@@ -60,6 +60,8 @@ class _TodayScreenState extends State<TodayScreen> {
       ),
     );
     try {
+      // Mark seen only once the card's first frame has been drawn.
+      await WidgetsBinding.instance.endOfFrame;
       await widget.controller.markSeen(unseen);
     } catch (_) {
       if (mounted) {
