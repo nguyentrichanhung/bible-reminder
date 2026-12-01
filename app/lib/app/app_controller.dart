@@ -328,6 +328,8 @@ class AppController extends ChangeNotifier {
       package: readerPackage,
       goalMinutes: goal?.minutes ?? 0,
       offset: reportingOffset,
+      // R35: the receiver's live query counts from the same instant as Today.
+      readerSince: await _readerSince(),
     );
   }
 

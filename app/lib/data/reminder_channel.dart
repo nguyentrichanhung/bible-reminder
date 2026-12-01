@@ -12,12 +12,14 @@ class ReminderChannel {
     String? package,
     required int goalMinutes,
     required Duration offset,
+    DateTime? readerSince,
   }) => _channel.invokeMethod<void>('schedule', {
     'hour': minutesOfDay ~/ 60,
     'minute': minutesOfDay % 60,
     'package': package,
     'goalMinutes': goalMinutes,
     'offsetSeconds': offset.inSeconds,
+    'readerSince': readerSince?.millisecondsSinceEpoch,
   });
 
   Future<void> cancel() => _channel.invokeMethod<void>('cancel');

@@ -39,13 +39,14 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
         val date = call.argument<String>("date")
         val start = call.argument<Number>("startUtcMs")?.toLong()
         val end = call.argument<Number>("endUtcMs")?.toLong()
+        val countFrom = call.argument<Number>("countFromMs")?.toLong()
         if (selected.isNullOrBlank() || date == null || !date.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) || start == null || end == null || start >= end) {
             result.error("invalid_arguments", "Invalid package, reporting date or window", null); return
         }
         if (context.packageManager.getLaunchIntentForPackage(selected) == null) {
             result.success(mapOf("date" to date, "status" to "readerMissing")); return
         }
-        val usage = readSelectedAppSeconds(context, selected, start, end)
+        val usage = readSelectedAppSeconds(context, selected, start, end, countFrom)
         val value = mutableMapOf<String, Any>("date" to date, "status" to usage.status)
         usage.seconds?.let { value["seconds"] = it }
         result.success(value)
@@ -79,8 +80,8 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
     }
 }
 
-/** Today's usage for [pkg]; any non-measured result carries its status with null seconds. */
-fun readSelectedAppSeconds(context: Context, pkg: String, start: Long, end: Long): UsageResult {
+/** Today's usage for [pkg] from [countFrom]; any non-measured result carries its status with null seconds. */
+fun readSelectedAppSeconds(context: Context, pkg: String, start: Long, end: Long, countFrom: Long? = null): UsageResult {
     val ops = context.getSystemService(AppOpsManager::class.java)
     @Suppress("DEPRECATION")
     val mode = if (Build.VERSION.SDK_INT >= 29) ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
@@ -106,7 +107,7 @@ fun readSelectedAppSeconds(context: Context, pkg: String, start: Long, end: Long
         val stats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, effectiveEnd)
             ?.filter { it.packageName == pkg }
         val statsMillis = if (stats.isNullOrEmpty()) null else stats.sumOf { it.totalTimeInForeground }
-        return computeUsageDay(events, pkg, start, effectiveEnd, statsMillis)
+        return computeUsageDay(events, pkg, start, effectiveEnd, statsMillis, countFrom)
     } catch (_: SecurityException) {
         return UsageResult("unavailable")
     } catch (_: RuntimeException) {

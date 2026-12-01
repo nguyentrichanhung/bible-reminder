@@ -76,6 +76,15 @@ class ReminderLogicTest {
         assertEquals(1200L, ReminderLogic.effectiveSeconds(600, 1200))
     }
 
+    @Test fun theLiveQueryCountsOnlyFromTheSwitch() {
+        // B was used for 25 minutes before the switch and not at all after it, so
+        // with no stored credit the reminder still has the 20-minute goal to meet.
+        val events = listOf(UsageEvent(0, "reader", "A", true), UsageEvent(1_500_000, "reader", "A", false))
+        val live = computeUsageDay(events, "reader", 0, 86_400_000, 1_500_000, countFrom = 1_500_000)
+        assertEquals(UsageResult("measured", 0), live)
+        assertTrue(ReminderLogic.shouldNotify(ReminderLogic.effectiveSeconds(null, live.seconds), 20))
+    }
+
     @Test fun bodyRoundsTheRemainingMinutesUp() {
         assertEquals("1 min to reach today's goal", ReminderLogic.body(1150, 20))
         assertEquals(null, ReminderLogic.body(null, 20))

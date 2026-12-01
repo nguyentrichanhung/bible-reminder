@@ -91,7 +91,7 @@ object ReminderScheduler {
      * that fails leaves the previous configuration — and the screen that reported
      * the failure — in place.
      */
-    fun schedule(context: Context, hour: Int, minute: Int, packageName: String?, goalMinutes: Int, offsetSeconds: Int) {
+    fun schedule(context: Context, hour: Int, minute: Int, packageName: String?, goalMinutes: Int, offsetSeconds: Int, readerSince: Long?) {
         val trigger = ReminderLogic.nextTrigger(
             System.currentTimeMillis(),
             hour,
@@ -101,14 +101,16 @@ object ReminderScheduler {
         )
         context.getSystemService(AlarmManager::class.java)
             .setWindow(AlarmManager.RTC_WAKEUP, trigger, ReminderLogic.WINDOW_MILLIS, alarm(context))
-        preferences(context).edit()
+        val editor = preferences(context).edit()
             .putBoolean("enabled", true)
             .putInt("hour", hour)
             .putInt("minute", minute)
             .putString("package", packageName)
             .putInt("goalMinutes", goalMinutes)
             .putInt("offsetSeconds", offsetSeconds)
-            .apply()
+        // R35: the live query counts from the same instant as the app's catch-up.
+        if (readerSince == null) editor.remove("readerSince") else editor.putLong("readerSince", readerSince)
+        editor.apply()
     }
 
     /** Inexact on purpose: a 10-minute window needs no SCHEDULE_EXACT_ALARM permission. */
@@ -166,6 +168,7 @@ class ReminderBridge(private val activity: Activity) : MethodChannel.MethodCallH
                     call.argument<String>("package"),
                     goalMinutes,
                     call.argument<Int>("offsetSeconds") ?: 0,
+                    call.argument<Number>("readerSince")?.toLong(),
                 )
                 result.success(null)
             }
@@ -261,9 +264,10 @@ class ReminderReceiver : BroadcastReceiver() {
         val packageName = prefs.getString("package", null)
         val goalMinutes = prefs.getInt("goalMinutes", 0)
         val offsetSeconds = prefs.getInt("offsetSeconds", 0)
+        val readerSince = if (prefs.contains("readerSince")) prefs.getLong("readerSince", 0L) else null
         val seconds = ReminderLogic.effectiveSeconds(
             storedSeconds = storedToday(prefs, offsetSeconds),
-            liveSeconds = if (packageName == null) null else todaySeconds(context, packageName, offsetSeconds),
+            liveSeconds = if (packageName == null) null else todaySeconds(context, packageName, offsetSeconds, readerSince),
         )
         if (!ReminderLogic.shouldNotify(seconds, goalMinutes)) return
         post(context, packageName, ReminderLogic.body(seconds, goalMinutes))
@@ -282,11 +286,11 @@ class ReminderReceiver : BroadcastReceiver() {
             .toLocalDate()
             .toString()
 
-    private fun todaySeconds(context: Context, packageName: String, offsetSeconds: Int): Long? {
+    private fun todaySeconds(context: Context, packageName: String, offsetSeconds: Int, countFrom: Long?): Long? {
         val offsetMillis = offsetSeconds * 1000L
         val localNow = System.currentTimeMillis() + offsetMillis
         val start = localNow - Math.floorMod(localNow, 86_400_000L) - offsetMillis
-        val usage = readSelectedAppSeconds(context, packageName, start, start + 86_400_000L)
+        val usage = readSelectedAppSeconds(context, packageName, start, start + 86_400_000L, countFrom)
         return if (usage.status == "measured") usage.seconds else null
     }
 

@@ -53,6 +53,7 @@ class FakeReminder extends ReminderChannel {
     String? package,
     required int goalMinutes,
     required Duration offset,
+    DateTime? readerSince,
   }) async {
     scheduled.add((
       minutesOfDay: minutesOfDay,

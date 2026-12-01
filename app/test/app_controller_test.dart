@@ -128,7 +128,13 @@ class FakeReminder extends ReminderChannel {
   final bool granted;
   final scheduled =
       <
-        ({int minutesOfDay, String? package, int goalMinutes, Duration offset})
+        ({
+          int minutesOfDay,
+          String? package,
+          int goalMinutes,
+          Duration offset,
+          DateTime? readerSince,
+        })
       >[];
   int cancels = 0;
   bool failSchedule = false;
@@ -144,6 +150,7 @@ class FakeReminder extends ReminderChannel {
     String? package,
     required int goalMinutes,
     required Duration offset,
+    DateTime? readerSince,
   }) async {
     if (failSchedule) throw StateError('schedule failed');
     scheduled.add((
@@ -151,6 +158,7 @@ class FakeReminder extends ReminderChannel {
       package: package,
       goalMinutes: goalMinutes,
       offset: offset,
+      readerSince: readerSince,
     ));
   }
 
@@ -685,8 +693,23 @@ void main() {
         package: 'com.reader',
         goalMinutes: 20,
         offset: Duration.zero,
+        readerSince: null,
       ),
     ]);
+  });
+
+  test('the reminder configuration carries the reader cutoff', () async {
+    await store.writeSetting(Setting.reminderEnabled, '1');
+    await store.writeSetting(Setting.readerSince, '1764576000000');
+    final reminder = FakeReminder();
+    final controller = controllerFor(RecordingSource(), reminder: reminder);
+
+    await controller.load();
+
+    expect(
+      reminder.scheduled.single.readerSince,
+      DateTime.fromMillisecondsSinceEpoch(1764576000000, isUtc: true),
+    );
   });
 
   test('a failing alarm does not stop the app loading', () async {
