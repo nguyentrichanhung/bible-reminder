@@ -72,6 +72,12 @@ class GatedMarkStore implements LocalStore {
   @override
   Future<Goal?> loadGoal() => _inner.loadGoal();
   @override
+  Future<void> saveReader({
+    required String package,
+    required String label,
+    required DateTime since,
+  }) => _inner.saveReader(package: package, label: label, since: since);
+  @override
   Future<void> saveGoal(Goal goal) => _inner.saveGoal(goal);
   @override
   Future<String?> readSetting(String key) => _inner.readSetting(key);

@@ -110,6 +110,12 @@ class FailingReminderStore implements LocalStore {
   @override
   Future<String?> readSetting(String key) => _inner.readSetting(key);
   @override
+  Future<void> saveReader({
+    required String package,
+    required String label,
+    required DateTime since,
+  }) => _inner.saveReader(package: package, label: label, since: since);
+  @override
   Future<Duration> reportingOffset(Duration deviceOffset) =>
       _inner.reportingOffset(deviceOffset);
   @override

@@ -164,6 +164,22 @@ class LocalStore {
     }
   }
 
+  /// R33: the choice and its cutoff land together, so a killed process cannot
+  /// restart on the new reader with the old reader's cutoff.
+  Future<void> saveReader({
+    required String package,
+    required String label,
+    required DateTime since,
+  }) => _db.transaction((txn) async {
+    await _insertSetting(txn, Setting.readerPackage, package);
+    await _insertSetting(txn, Setting.readerLabel, label);
+    await _insertSetting(
+      txn,
+      Setting.readerSince,
+      '${since.millisecondsSinceEpoch}',
+    );
+  });
+
   // Returns the day as persisted; a non-measured day stores nothing and is returned unchanged.
   Future<UsageDay> upsertMeasuredDay(
     UsageDay day, {

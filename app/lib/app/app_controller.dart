@@ -253,22 +253,8 @@ class AppController extends ChangeNotifier {
     final switchedAt = _clock().toUtc();
     _request++;
     _switchingReader = true;
-    final previousPackage = readerPackage;
-    final previousLabel = readerLabel;
     try {
-      await store.writeSetting(Setting.readerPackage, package);
-      await store.writeSetting(Setting.readerLabel, label);
-      await store.writeSetting(
-        Setting.readerSince,
-        '${switchedAt.millisecondsSinceEpoch}',
-      );
-    } catch (_) {
-      // Best effort: put storage back on the reader the app still measures.
-      try {
-        await store.writeSetting(Setting.readerPackage, previousPackage);
-        await store.writeSetting(Setting.readerLabel, previousLabel);
-      } catch (_) {}
-      rethrow;
+      await store.saveReader(package: package, label: label, since: switchedAt);
     } finally {
       _switchingReader = false;
     }

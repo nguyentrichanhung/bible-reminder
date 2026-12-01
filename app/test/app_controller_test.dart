@@ -53,28 +53,35 @@ class RecordingSource implements UsageSource {
   }
 }
 
-/// A store that can hold the reader-choice write, so a refresh can start while
-/// the choice is still being persisted, or fail one setting write.
+/// A store that can hold the reader save, so a refresh can start while the
+/// choice is still being persisted, or fail that save.
 class GatedStore implements LocalStore {
   GatedStore(this._inner);
 
   final LocalStore _inner;
   Completer<void>? gate;
   final writing = Completer<void>();
-  String? failOn;
+  bool failSave = false;
 
   @override
-  Future<void> writeSetting(String key, String? value) async {
-    if (key == failOn) throw StateError('$key write failed');
+  Future<void> saveReader({
+    required String package,
+    required String label,
+    required DateTime since,
+  }) async {
+    if (failSave) throw StateError('reader save failed');
     final held = gate;
-    if (held != null && key == Setting.readerPackage) {
+    if (held != null) {
       gate = null;
       writing.complete();
       await held.future;
     }
-    await _inner.writeSetting(key, value);
+    await _inner.saveReader(package: package, label: label, since: since);
   }
 
+  @override
+  Future<void> writeSetting(String key, String? value) =>
+      _inner.writeSetting(key, value);
   @override
   Future<void> close() => _inner.close();
   @override
@@ -341,10 +348,10 @@ void main() {
     },
   );
 
-  test('a failed package write keeps the old reader in use', () async {
+  test('a failed reader save leaves every stored setting alone', () async {
     final oldReader = RecordingSource(seconds: 1200);
     final newReader = RecordingSource(seconds: 60);
-    final gated = GatedStore(store)..failOn = Setting.readerPackage;
+    final gated = GatedStore(store)..failSave = true;
     final controller = AppController(
       store: gated,
       sourceFor: (readerPackage) =>
@@ -353,6 +360,7 @@ void main() {
       deviceOffset: () => Duration.zero,
       platform: TargetPlatform.android,
     );
+    await store.writeSetting(Setting.readerSince, '1764576000000');
     await controller.load();
     oldReader.askedKeys.clear();
 
@@ -365,38 +373,9 @@ void main() {
     expect(controller.readerLabel, isNull);
     expect(await store.readSetting(Setting.readerPackage), 'com.reader');
     expect(await store.readSetting(Setting.readerLabel), isNull);
+    expect(await store.readSetting(Setting.readerSince), '1764576000000');
 
     // A resume still measures the old reader, never the reader that failed.
-    await controller.refresh();
-    expect(newReader.askedKeys, isEmpty);
-    expect(oldReader.askedKeys, contains('2026-12-01'));
-  });
-
-  test('a failed label write restores the stored reader', () async {
-    final oldReader = RecordingSource(seconds: 1200);
-    final newReader = RecordingSource(seconds: 60);
-    final gated = GatedStore(store)..failOn = Setting.readerLabel;
-    final controller = AppController(
-      store: gated,
-      sourceFor: (readerPackage) =>
-          readerPackage == 'b' ? newReader : oldReader,
-      clock: () => DateTime.utc(2026, 12, 1, 10),
-      deviceOffset: () => Duration.zero,
-      platform: TargetPlatform.android,
-    );
-    await controller.load();
-    oldReader.askedKeys.clear();
-
-    await expectLater(
-      controller.setReader('b', 'Reader B'),
-      throwsA(isA<StateError>()),
-    );
-
-    expect(controller.readerPackage, 'com.reader');
-    expect(controller.readerLabel, isNull);
-    expect(await store.readSetting(Setting.readerPackage), 'com.reader');
-    expect(await store.readSetting(Setting.readerLabel), isNull);
-
     await controller.refresh();
     expect(newReader.askedKeys, isEmpty);
     expect(oldReader.askedKeys, contains('2026-12-01'));
