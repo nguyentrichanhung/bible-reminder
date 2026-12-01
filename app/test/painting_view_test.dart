@@ -43,11 +43,14 @@ void main() {
     expect(find.byKey(const ValueKey('locked-0')), findsNothing);
   });
 
-  test('every painting asset exists and parses', () async {
-    for (final p in albumPictures) {
-      final svg = File('assets/paintings/${p.id}.svg').readAsStringSync();
-      expect(svg, contains('viewBox="0 0 300 300"'));
-      expect(svg.length, lessThan(6144));
-    }
-  });
+  test(
+    'every painting asset declares a 300x300 viewBox within the size budget',
+    () async {
+      for (final p in albumPictures) {
+        final svg = File('assets/paintings/${p.id}.svg').readAsStringSync();
+        expect(svg, contains('viewBox="0 0 300 300"'));
+        expect(svg.length, lessThan(6144));
+      }
+    },
+  );
 }
