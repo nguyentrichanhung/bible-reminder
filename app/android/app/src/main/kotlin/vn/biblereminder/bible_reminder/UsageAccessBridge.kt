@@ -10,10 +10,13 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -27,11 +30,7 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
             return
         }
         if (call.method == "listLaunchableApps") {
-            try {
-                result.success(launchableApps())
-            } catch (_: RuntimeException) {
-                result.error("unavailable", "Cannot list installed apps", null)
-            }
+            offMain(result, "Cannot list installed apps") { launchableApps() }
             return
         }
         if (call.method != "readSelectedAppDay") { result.notImplemented(); return }
@@ -46,11 +45,32 @@ class UsageAccessBridge(private val context: Context) : MethodChannel.MethodCall
         if (context.packageManager.getLaunchIntentForPackage(selected) == null) {
             result.success(mapOf("date" to date, "status" to "readerMissing")); return
         }
-        val usage = readSelectedAppSeconds(context, selected, start, end, countFrom)
-        val value = mutableMapOf<String, Any>("date" to date, "status" to usage.status)
-        usage.seconds?.let { value["seconds"] = it }
-        result.success(value)
+        offMain(result, "Usage query failed") {
+            val usage = readSelectedAppSeconds(context, selected, start, end, countFrom)
+            val value = mutableMapOf<String, Any>("date" to date, "status" to usage.status)
+            usage.seconds?.let { value["seconds"] = it }
+            value
+        }
     }
+
+    /**
+     * Platform channel handlers run on the UI thread. Rendering every launcher icon and
+     * querying usage events take up to seconds on a slow device, so do the work on one
+     * background thread and reply on the main thread, as the channel requires.
+     */
+    private fun offMain(result: MethodChannel.Result, failure: String, work: () -> Any?) {
+        worker.execute {
+            try {
+                val value = work()
+                main.post { result.success(value) }
+            } catch (_: RuntimeException) {
+                main.post { result.error("unavailable", failure, null) }
+            }
+        }
+    }
+
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
 
     private fun launchableApps(): List<Map<String, Any?>> {
         val manager = context.packageManager
