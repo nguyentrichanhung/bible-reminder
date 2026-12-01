@@ -516,7 +516,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(JournalScreen),
-        matching: find.text(S.today),
+        matching: find.text(formatDuration(20 * 60)),
       ),
       findsOneWidget,
     );
