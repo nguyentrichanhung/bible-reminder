@@ -538,7 +538,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text(S.noData), findsNWidgets(6));
+    // Week has no day-by-day list any more, only the chart.
+    expect(find.text(S.noData), findsNothing);
     final week = find.bySemanticsLabel(S.periods[0]);
     expect(week, findsOneWidget);
     expect(tester.getSize(week).height, greaterThanOrEqualTo(48));
