@@ -47,6 +47,8 @@ abstract final class S {
   static String toGo(String t) => '$t to go';
   static const locked = 'Locked', milestones = 'Milestones';
   static String setPosition(String set, int i) => '$set · $i of 3';
+  static String paintingProgress(String title, int n) =>
+      '$title, $n of 3 pieces';
   static String completedOn(String date) => 'Completed $date';
   static String toNextPiece(String t) => '$t to the next piece';
   // Settings

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+<rect width="300" height="300" fill="#2F3B55"/>
+<circle cx="246" cy="64" r="24" fill="#F2DCA6"/>
+<circle cx="34" cy="46" r="2" fill="#E8D9B0"/>
+<circle cx="86" cy="82" r="2" fill="#E8D9B0"/>
+<circle cx="142" cy="38" r="2" fill="#E8D9B0"/>
+<circle cx="196" cy="94" r="2" fill="#E8D9B0"/>
+<circle cx="112" cy="62" r="2" fill="#E8D9B0"/>
+<circle cx="274" cy="122" r="2" fill="#E8D9B0"/>
+<path d="M0 214 Q70 186 150 204 Q226 222 300 192 V300 H0 Z" fill="#3E4A60"/>
+<path d="M0 300 V266 Q90 250 180 260 Q244 268 300 254 V300 Z" fill="#283244"/>
+<path d="M16 168 L35 148 L54 168 Z" fill="#5A4634"/>
+<rect x="16" y="166" width="38" height="48" fill="#4A5468"/>
+<rect x="24" y="176" width="7" height="9" fill="#F2C46A"/>
+<rect x="40" y="176" width="7" height="9" fill="#F2C46A"/>
+<rect x="41" y="196" width="9" height="18" fill="#6B4B32"/>
+<path d="M64 152 L86 130 L108 152 Z" fill="#5F4A36"/>
+<rect x="64" y="150" width="44" height="64" fill="#4E586C"/>
+<rect x="72" y="160" width="8" height="10" fill="#F2C46A"/>
+<rect x="92" y="160" width="8" height="10" fill="#F2C46A"/>
+<rect x="72" y="182" width="8" height="10" fill="#F2C46A"/>
+<rect x="92" y="182" width="8" height="10" fill="#6B4B32"/>
+<path d="M118 178 L135 158 L152 178 Z" fill="#5A4634"/>
+<rect x="118" y="176" width="34" height="40" fill="#4A5468"/>
+<rect x="126" y="186" width="7" height="9" fill="#F2C46A"/>
+<rect x="138" y="186" width="7" height="9" fill="#F2C46A"/>
+<path d="M158 158 L181 136 L204 158 Z" fill="#5F4A36"/>
+<rect x="158" y="156" width="46" height="54" fill="#4E586C"/>
+<rect x="168" y="166" width="8" height="10" fill="#F2C46A"/>
+<rect x="188" y="166" width="8" height="10" fill="#F2C46A"/>
+<rect x="178" y="186" width="10" height="20" fill="#6B4B32"/>
+<path d="M210 180 L227 160 L244 180 Z" fill="#5A4634"/>
+<rect x="210" y="178" width="34" height="36" fill="#4A5468"/>
+<rect x="218" y="188" width="7" height="9" fill="#F2C46A"/>
+<rect x="230" y="188" width="7" height="9" fill="#F2C46A"/>
+<path d="M252 164 L268 144 L284 164 Z" fill="#5F4A36"/>
+<rect x="252" y="162" width="32" height="48" fill="#4E586C"/>
+<rect x="260" y="172" width="7" height="9" fill="#F2C46A"/>
+<rect x="272" y="172" width="7" height="9" fill="#F2C46A"/>
+<rect x="266" y="192" width="8" height="16" fill="#6B4B32"/>
+</svg>
