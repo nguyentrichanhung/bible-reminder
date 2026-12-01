@@ -1,123 +1,210 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../app/app_controller.dart';
 import '../domain/album.dart';
+import '../domain/milestones.dart';
+import '../ui/editorial_theme.dart';
+import '../ui/format.dart';
+import '../ui/strings.dart';
+import '../ui/widgets/painting_view.dart';
+import 'milestone_screen.dart';
 
+const _thumbShape = BorderRadius.all(Radius.circular(12));
+
+final _setTitle = TypeStyles.label.copyWith(color: Palette.muted);
+
+/// The reward collection: every painting by set, then the milestones reached.
 class AlbumScreen extends StatelessWidget {
-  const AlbumScreen({
-    super.key,
-    required this.album,
-    this.hasError = false,
-    this.appleReportOnly = false,
-  });
-  final Album? album;
-  final bool hasError;
-  final bool appleReportOnly;
+  const AlbumScreen({super.key, required this.controller});
+
+  final AppController controller;
 
   @override
   Widget build(BuildContext context) {
-    if (hasError) return const Center(child: Text('Không thể tải bộ tranh.'));
-    final state = album;
-    if (state == null) return const Center(child: Text('Đang tải bộ tranh.'));
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text('Đã hoàn tất ${state.completedCount}/3 tranh'),
-        Text(
-          appleReportOnly
-              ? 'Bộ tranh không thể tích lũy phút trên iPhone vì số liệu chỉ có trong báo cáo Apple Screen Time.'
-              : state.nextThresholdMinutes == null
-              ? 'Đã mở tất cả các mảnh.'
-              : 'Mốc tiếp theo: ${state.nextThresholdMinutes} phút',
+    final album = controller.album;
+    if (album == null) {
+      return Center(child: Text(S.cantOpenData, style: TypeStyles.label));
+    }
+    final milestones = [...controller.milestones]
+      ..sort((a, b) => b.achievedAt.compareTo(a.achievedAt));
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(S.tabs[2], style: TypeStyles.title),
+            const SizedBox(height: 4),
+            Text(
+              controller.isAndroid
+                  ? S.albumSummary(
+                      album.completedCount,
+                      formatDuration(album.totalSeconds),
+                    )
+                  : S.reportOnly,
+              style: TypeStyles.meta,
+            ),
+            if (album.completedCount == album.pictures.length) ...[
+              const SizedBox(height: 8),
+              Text(S.allComplete, style: _setTitle),
+            ],
+            for (final set in paintingSets) ...[
+              const SizedBox(height: 24),
+              Text(set.title, style: _setTitle),
+              for (final picture in set.pictures)
+                _PaintingRow(
+                  state: album.pictures.firstWhere(
+                    (state) => state.picture.id == picture.id,
+                  ),
+                  album: album,
+                ),
+            ],
+            if (milestones.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Text(S.milestones, style: _setTitle),
+              for (final milestone in milestones)
+                _MilestoneRow(milestone: milestone, album: album),
+            ],
+          ],
         ),
-        for (final picture in state.pictures) ...[
-          const SizedBox(height: 24),
-          Text(
-            picture.picture.title,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          Text('Đã mở ${picture.revealedCount}/3 mảnh'),
-          const SizedBox(height: 8),
-          Semantics(
-            label:
-                '${picture.picture.title}: đã mở ${picture.revealedCount}/3 mảnh',
-            child: AspectRatio(
-              aspectRatio: 2,
-              child: CustomPaint(painter: _PicturePainter(picture)),
+      ),
+    );
+  }
+}
+
+class _PaintingRow extends StatelessWidget {
+  const _PaintingRow({required this.state, required this.album});
+
+  final PictureState state;
+  final Album album;
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = state.picture;
+    final toNext = album.minutesToNextPiece;
+    final fact = state.complete
+        ? picture.reference
+        : album.current?.picture.id == picture.id && toNext != null
+        ? S.toGo(formatDuration(toNext * 60))
+        : S.locked;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Palette.hairline)),
+      ),
+      child: Row(
+        children: [
+          _Thumb(state: state),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 3,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(picture.title, style: TypeStyles.body),
+                const SizedBox(height: 4),
+                _Dots(state: state),
+              ],
             ),
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            flex: 2,
+            child: Text(fact, style: TypeStyles.meta, textAlign: TextAlign.end),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// A fully locked painting is a blank tile rather than its art, and it carries
+/// the same progress label the art would.
+class _Thumb extends StatelessWidget {
+  const _Thumb({required this.state});
+
+  final PictureState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 56,
+      height: 56,
+      child: state.revealedCount == 0
+          ? Semantics(
+              label: S.paintingProgress(state.picture.title, 0),
+              child: const ClipRRect(
+                borderRadius: _thumbShape,
+                child: ColoredBox(
+                  color: Palette.locked,
+                  child: SizedBox.expand(),
+                ),
+              ),
+            )
+          : PaintingView(state: state, radius: _thumbShape),
+    );
+  }
+}
+
+class _Dots extends StatelessWidget {
+  const _Dots({required this.state});
+
+  final PictureState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      spacing: 4,
+      children: [
+        for (var i = 0; i < state.picture.thresholds.length; i++)
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: state.revealedPieces.contains(i)
+                  ? Palette.ribbon
+                  : Palette.ink.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+          ),
       ],
     );
   }
 }
 
-class _PicturePainter extends CustomPainter {
-  _PicturePainter(this.state);
-  final PictureState state;
+class _MilestoneRow extends StatelessWidget {
+  const _MilestoneRow({required this.milestone, required this.album});
+
+  final Milestone milestone;
+  final Album album;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final ink = Paint()
-      ..color = Colors.black
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final bounds = Offset.zero & size;
-    canvas.drawRect(bounds, ink);
-    // Structural compositions await licensed illustrations; replace the art within these piece boundaries.
-    for (final piece in state.revealedPieces) {
-      canvas.save();
-      canvas.clipRect(
-        Rect.fromLTWH(size.width * piece / 3, 0, size.width / 3, size.height),
-      );
-      canvas.save();
-      canvas.scale(size.width / 300, size.height / 150);
-      final path = Path();
-      switch (state.picture.id) {
-        case 'seed':
-          path.moveTo(0, 118);
-          path.quadraticBezierTo(150, 98, 300, 118);
-          path.moveTo(150, 110);
-          path.quadraticBezierTo(145, 65, 150, 35);
-          path.moveTo(150, 72);
-          path.quadraticBezierTo(105, 70, 105, 42);
-          path.quadraticBezierTo(145, 45, 150, 72);
-          path.moveTo(150, 58);
-          path.quadraticBezierTo(185, 25, 200, 30);
-          path.quadraticBezierTo(195, 60, 150, 58);
-        case 'sea':
-          for (var y = 85.0; y <= 125; y += 20) {
-            path.moveTo(0, y);
-            for (var x = 0.0; x < 300; x += 40) {
-              path.quadraticBezierTo(x + 20, y - 14, x + 40, y);
-            }
-          }
-          path.moveTo(70, 70);
-          path.lineTo(125, 30);
-          path.lineTo(170, 70);
-          path.lineTo(230, 40);
-          canvas.drawCircle(const Offset(230, 40), 15, ink);
-        case 'valley':
-          path.moveTo(0, 100);
-          path.quadraticBezierTo(75, 20, 150, 100);
-          path.quadraticBezierTo(225, 30, 300, 95);
-          path.moveTo(0, 125);
-          path.quadraticBezierTo(150, 90, 300, 125);
-          canvas.drawCircle(const Offset(150, 35), 17, ink);
-      }
-      canvas.drawPath(path, ink);
-      canvas.restore();
-      canvas.restore();
-    }
-    for (var i = 1; i < 3; i++) {
-      canvas.drawLine(
-        Offset(size.width * i / 3, 0),
-        Offset(size.width * i / 3, size.height),
-        ink,
-      );
-    }
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MilestoneScreen(code: milestone.code, album: album),
+        ),
+      ),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: Palette.hairline)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                milestoneLabel(milestone.code),
+                style: TypeStyles.body,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(monthDay(milestone.achievedAt), style: TypeStyles.meta),
+          ],
+        ),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _PicturePainter oldDelegate) =>
-      oldDelegate.state != state;
 }

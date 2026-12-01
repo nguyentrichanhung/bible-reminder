@@ -105,15 +105,10 @@ void main() {
         expect(find.text(S.noData), findsNWidgets(8));
         await tester.tap(find.text(S.tabs[2]).last);
         await tester.pumpAndSettle();
-        expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
-        expect(
-          find.text(
-            'Bộ tranh không thể tích lũy phút trên iPhone vì số liệu chỉ có trong báo cáo Apple Screen Time.',
-          ),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Mốc tiếp theo:'), findsNothing);
-        expect(find.text('0 phút'), findsNothing);
+        expect(find.text(S.reportOnly), findsOneWidget);
+        expect(find.text(S.locked), findsWidgets);
+        expect(find.textContaining('paintings ·'), findsNothing);
+        expect(find.text(formatDuration(0)), findsNothing);
         expect(await tester.runAsync(store.readUnlockedPieces), isEmpty);
         expect(
           await tester.runAsync(

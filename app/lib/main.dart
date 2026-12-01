@@ -10,6 +10,7 @@ import 'domain/goal.dart';
 import 'screens/album_screen.dart';
 import 'screens/community_screen.dart';
 import 'screens/journal_screen.dart';
+import 'screens/painting_screen.dart';
 import 'screens/start_screen.dart';
 import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
@@ -155,6 +156,17 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (context.mounted) Navigator.of(context).pop();
   }
 
+  void _openPainting(AppController controller) {
+    final album = controller.album;
+    final current = album?.current;
+    if (album == null || current == null) return;
+    _navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => PaintingScreen(state: current, album: album),
+      ),
+    );
+  }
+
   void _chooseApp(AppController controller) => _navigator.currentState!.push(
     MaterialPageRoute<void>(
       builder: (context) => Scaffold(
@@ -203,7 +215,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           onEditGoal: () => setState(() => _editing = true),
           onSettings: () {},
           onChooseApp: () => _chooseApp(controller),
-          onOpenPainting: () => setState(() => _tab = 2),
+          onOpenPainting: () => _openPainting(controller),
         ),
         1 => JournalScreen(
           anchor: controller.anchor ?? DateTime.now(),
@@ -211,10 +223,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           goalMinutes: controller.goal?.minutes ?? 0,
           reportingOffset: controller.reportingOffset,
         ),
-        2 => AlbumScreen(
-          album: controller.album,
-          appleReportOnly: !controller.isAndroid,
-        ),
+        2 => AlbumScreen(controller: controller),
         _ => const CommunityScreen(),
       },
       // Four labels do not fit 320dp at 2.0 text, so the bar keeps its own

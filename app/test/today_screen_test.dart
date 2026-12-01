@@ -11,8 +11,8 @@ import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
-import 'package:bible_reminder/screens/album_screen.dart';
 import 'package:bible_reminder/screens/journal_screen.dart';
+import 'package:bible_reminder/screens/painting_screen.dart';
 import 'package:bible_reminder/screens/start_screen.dart';
 import 'package:bible_reminder/screens/today_screen.dart';
 import 'package:bible_reminder/ui/format.dart';
@@ -411,7 +411,7 @@ void main() {
     expect(find.byType(GoalPicker), findsOneWidget);
   });
 
-  testWidgets('the painting tile opens the album', (tester) async {
+  testWidgets('the painting tile opens the painting page', (tester) async {
     await show(tester, FakeSource(UsageStatus.measured, 12 * 60));
     expect(
       find.text(S.pieceAway('The Seed', 1, formatDuration(3 * 60))),
@@ -422,7 +422,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(TodayScreen), findsNothing);
-    expect(find.byType(AlbumScreen), findsOneWidget);
+    expect(find.byType(PaintingScreen), findsOneWidget);
   });
 
   testWidgets('a complete album shows the all complete line', (tester) async {
