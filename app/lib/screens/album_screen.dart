@@ -93,11 +93,10 @@ class _PaintingRow extends StatelessWidget {
         builder: (_) => PaintingScreen(state: state, album: album),
       ),
     );
-    // The row announces itself as one button; the art and the facts inside are
-    // already covered by the progress label.
+    // The row announces itself as one button: progress, then the visible fact.
     return Semantics(
       button: true,
-      label: S.paintingProgress(picture.title, state.revealedCount),
+      label: '${S.paintingProgress(picture.title, state.revealedCount)}, $fact',
       onTap: open,
       excludeSemantics: true,
       child: InkWell(

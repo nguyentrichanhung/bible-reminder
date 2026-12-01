@@ -140,17 +140,21 @@ void main() {
       () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
     );
     await show(tester);
-    final seed = find.bySemanticsLabel(S.paintingProgress('The Seed', 3));
-    expect(seed, findsOneWidget);
-    expect(
-      find.bySemanticsLabel(S.paintingProgress('Through the Storm', 0)),
-      findsOneWidget,
+    Finder row(String title, int pieces) => find.bySemanticsLabel(
+      RegExp('^${RegExp.escape(S.paintingProgress(title, pieces))}, .+'),
     );
-    final hills = find.bySemanticsLabel(S.paintingProgress('The Hills', 0));
+    final seed = row('The Seed', 3);
+    expect(seed, findsOneWidget);
+    expect(row('Through the Storm', 0), findsOneWidget);
+    final hills = row('The Hills', 0);
     expect(hills, findsOneWidget);
+    // The row's fact (reference, time to go, or Locked) is part of the label.
     expect(
       tester.getSemantics(hills),
-      isSemantics(isButton: true, label: S.paintingProgress('The Hills', 0)),
+      isSemantics(
+        isButton: true,
+        label: '${S.paintingProgress('The Hills', 0)}, ${S.locked}',
+      ),
     );
     expect(tester.getSize(hills).height, greaterThanOrEqualTo(48));
     semantics.dispose();
