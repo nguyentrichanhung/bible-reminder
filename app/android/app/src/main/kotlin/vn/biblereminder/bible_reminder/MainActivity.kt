@@ -20,4 +20,9 @@ class MainActivity : FlutterActivity() {
         reminder.onRequestPermissionsResult(requestCode, grantResults)
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
+
+    override fun onDestroy() {
+        reminder.onActivityDestroyed()
+        super.onDestroy()
+    }
 }

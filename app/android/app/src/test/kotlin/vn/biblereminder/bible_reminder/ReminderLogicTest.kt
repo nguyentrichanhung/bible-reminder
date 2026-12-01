@@ -1,5 +1,6 @@
 package vn.biblereminder.bible_reminder
 
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -24,6 +25,13 @@ class ReminderLogicTest {
     @Test fun nextTriggerAcrossTheSpringDstChangeKeepsLocalTime() {
         val next = ReminderLogic.nextTrigger(at(28, 20, 0), 7, 0, berlin)
         assertEquals(LocalDateTime.of(2026, 3, 29, 7, 0), LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(next), berlin))
+    }
+
+    @Test fun nextTriggerUsesTheSecondOffsetOfAnAutumnOverlap() {
+        // Europe/Berlin 2026-10-25: 02:30 happens at 00:30Z (CEST) and again at 01:30Z (CET).
+        val firstHalfPastTwo = Instant.parse("2026-10-25T00:30:00Z").toEpochMilli()
+        val secondHalfPastTwo = Instant.parse("2026-10-25T01:30:00Z").toEpochMilli()
+        assertEquals(secondHalfPastTwo, ReminderLogic.nextTrigger(firstHalfPastTwo + 60_000, 2, 30, berlin))
     }
 
     @Test fun shouldNotifyOnlyBelowTheGoal() {

@@ -20,14 +20,23 @@ import java.time.ZoneId
 import kotlin.math.ceil
 
 object ReminderLogic {
-    /** The next occurrence of [hour]:[minute] in [zone] that is strictly after [nowMillis]. */
+    /**
+     * The earliest instant strictly after [nowMillis] whose local time is [hour]:[minute].
+     * In an autumn overlap the second occurrence is a candidate too.
+     */
     fun nextTrigger(nowMillis: Long, hour: Int, minute: Int, zone: ZoneId): Long {
-        val date = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        val today = date.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
-        return if (today > nowMillis) {
-            today
-        } else {
-            date.plusDays(1).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+        val now = Instant.ofEpochMilli(nowMillis)
+        var date = now.atZone(zone).toLocalDate()
+        while (true) {
+            val local = date.atTime(hour, minute)
+            val offsets = zone.rules.getValidOffsets(local)
+            val candidates = if (offsets.isEmpty()) {
+                listOf(local.atZone(zone).toInstant()) // spring gap: shift past the missing hour
+            } else {
+                offsets.map { local.toInstant(it) }
+            }
+            candidates.filter { it.isAfter(now) }.minOrNull()?.let { return it.toEpochMilli() }
+            date = date.plusDays(1)
         }
     }
 
@@ -140,6 +149,13 @@ class ReminderBridge(private val activity: Activity) : MethodChannel.MethodCallH
         results.forEach { it.success(granted) }
     }
 
+    /** A destroyed activity never delivers the permission result, so answer false. */
+    fun onActivityDestroyed() {
+        val results = waitingForPermission.toList()
+        waitingForPermission.clear()
+        results.forEach { it.success(false) }
+    }
+
     private companion object {
         const val PERMISSION_REQUEST = 7042
     }
@@ -166,6 +182,11 @@ class ReminderReceiver : BroadcastReceiver() {
                 }
             }.start()
         } catch (_: Throwable) {
+            try {
+                ReminderScheduler.schedule(appContext)
+            } catch (_: RuntimeException) {
+                // Nothing left to do; the boot receiver retries.
+            }
             pending.finish()
         }
     }
@@ -203,7 +224,7 @@ class ReminderReceiver : BroadcastReceiver() {
         manager.notify(
             1,
             NotificationCompat.Builder(context, "daily_reminder")
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_reminder)
                 .setContentTitle("Time to read")
                 .setContentText(body)
                 .setAutoCancel(true)
