@@ -78,7 +78,11 @@ class AppController extends ChangeNotifier {
     _source = _sourceFor(readerPackage);
     await refresh();
     if (reminderEnabled) {
-      await _scheduleReminder(enabled: true, minutes: reminderMinutes);
+      try {
+        await _scheduleReminder(enabled: true, minutes: reminderMinutes);
+      } catch (_) {
+        // An alarm that cannot be set must not keep the app on the spinner.
+      }
     }
     _loaded = true;
     notifyListeners();

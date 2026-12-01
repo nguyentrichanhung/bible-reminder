@@ -133,6 +133,7 @@ class FakeReminder extends ReminderChannel {
         ({int minutesOfDay, String? package, int goalMinutes, Duration offset})
       >[];
   int cancels = 0;
+  bool failSchedule = false;
   final today = <({String dateKey, int? seconds})>[];
 
   @override
@@ -146,6 +147,7 @@ class FakeReminder extends ReminderChannel {
     required int goalMinutes,
     required Duration offset,
   }) async {
+    if (failSchedule) throw StateError('schedule failed');
     scheduled.add((
       minutesOfDay: minutesOfDay,
       package: package,
@@ -684,6 +686,17 @@ void main() {
         offset: Duration.zero,
       ),
     ]);
+  });
+
+  test('a failing alarm does not stop the app loading', () async {
+    await store.writeSetting(Setting.reminderEnabled, '1');
+    final reminder = FakeReminder()..failSchedule = true;
+    final controller = controllerFor(RecordingSource(), reminder: reminder);
+
+    await controller.load();
+
+    expect(controller.loaded, isTrue);
+    expect(controller.reminderEnabled, isTrue);
   });
 
   test('denied permission leaves the reminder off', () async {

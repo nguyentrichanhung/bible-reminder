@@ -86,7 +86,21 @@ object ReminderScheduler {
     fun preferences(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun save(context: Context, hour: Int, minute: Int, packageName: String?, goalMinutes: Int, offsetSeconds: Int) {
+    /**
+     * Sets the alarm for the given settings and only then commits them, so a call
+     * that fails leaves the previous configuration — and the screen that reported
+     * the failure — in place.
+     */
+    fun schedule(context: Context, hour: Int, minute: Int, packageName: String?, goalMinutes: Int, offsetSeconds: Int) {
+        val trigger = ReminderLogic.nextTrigger(
+            System.currentTimeMillis(),
+            hour,
+            minute,
+            ZoneId.systemDefault(),
+            preferences(context).getString("lastFiredDate", null),
+        )
+        context.getSystemService(AlarmManager::class.java)
+            .setWindow(AlarmManager.RTC_WAKEUP, trigger, ReminderLogic.WINDOW_MILLIS, alarm(context))
         preferences(context).edit()
             .putBoolean("enabled", true)
             .putInt("hour", hour)
@@ -145,7 +159,7 @@ class ReminderBridge(private val activity: Activity) : MethodChannel.MethodCallH
                     result.error("invalid_arguments", "hour, minute and goalMinutes are required", null)
                     return
                 }
-                ReminderScheduler.save(
+                ReminderScheduler.schedule(
                     activity,
                     hour,
                     minute,
@@ -153,7 +167,6 @@ class ReminderBridge(private val activity: Activity) : MethodChannel.MethodCallH
                     goalMinutes,
                     call.argument<Int>("offsetSeconds") ?: 0,
                 )
-                ReminderScheduler.schedule(activity)
                 result.success(null)
             }
             "cancel" -> {
