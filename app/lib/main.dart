@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 
 import 'app/app_controller.dart';
+import 'data/device_apps.dart';
 import 'data/local_store.dart';
 import 'data/reminder_channel.dart';
 import 'data/usage_source_factory.dart';
@@ -12,7 +13,6 @@ import 'screens/journal_screen.dart';
 import 'screens/start_screen.dart';
 import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
-import 'ui/format.dart';
 import 'ui/strings.dart';
 
 Future<void> main() => startApp(LocalStore.open);
@@ -67,6 +67,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   int _tab = 0;
   bool _editing = false;
   bool _savingEdit = false;
+  bool _choosingApp = false;
+  bool _savingApp = false;
 
   @override
   void initState() {
@@ -130,6 +132,25 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (mounted) setState(() => _editing = false);
   }
 
+  /// A failed write keeps the app picker up so a choice can be tried again.
+  Future<void> _saveReader(AppController controller, ReaderApp app) async {
+    if (_savingApp) return;
+    _savingApp = true;
+    try {
+      await controller.setReader(app.package, app.label);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
+      }
+      return;
+    } finally {
+      _savingApp = false;
+    }
+    if (mounted) setState(() => _choosingApp = false);
+  }
+
   Widget _content(AppController controller) {
     final goal = controller.goal;
     if (goal == null || !controller.onboardingDone) {
@@ -153,16 +174,29 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         ),
       );
     }
+    if (_choosingApp) {
+      return Scaffold(
+        appBar: AppBar(title: const Text(S.readingApp)),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ReaderPicker(
+              loadApps: listReaderApps,
+              selected: controller.readerPackage,
+              onDone: (app) => _saveReader(controller, app),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
-      appBar: AppBar(title: Text(S.tabs[_tab])),
       body: switch (_tab) {
         0 => TodayScreen(
-          goal: goal,
-          usage: controller.today,
-          month: formatDuration(controller.monthSeconds),
-          year: formatDuration(controller.yearSeconds),
-          onEdit: () => setState(() => _editing = true),
-          onJournal: () => setState(() => _tab = 1),
+          controller: controller,
+          onEditGoal: () => setState(() => _editing = true),
+          onSettings: () {},
+          onChooseApp: () => setState(() => _choosingApp = true),
+          onOpenPainting: () => setState(() => _tab = 2),
         ),
         1 => JournalScreen(
           anchor: controller.anchor ?? DateTime.now(),

@@ -8,6 +8,8 @@ import 'package:bible_reminder/data/usage_source_factory.dart';
 import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
+import 'package:bible_reminder/ui/format.dart';
+import 'package:bible_reminder/ui/strings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -92,21 +94,13 @@ void main() {
         });
         await tester.pump();
         expect(
-          find.text(
-            reportOnly
-                ? 'Số liệu chỉ có trong báo cáo trên iPhone.'
-                : 'Môi trường này không thể đo.',
-          ),
+          find.text(reportOnly ? S.reportOnly : S.cantMeasure),
           findsOneWidget,
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
-        expect(find.text('0 phút'), findsNothing);
-        expect(
-          find.text('Tháng này (tính đến hôm nay): 0 min'),
-          findsOneWidget,
-        );
-        expect(find.text('Năm nay (tính đến hôm nay): 0 min'), findsOneWidget);
-        await tester.tap(find.text('Xem biểu đồ'));
+        expect(find.textContaining('/ 15 min'), findsNothing);
+        expect(find.text(formatDuration(0)), findsNWidgets(2));
+        await tester.tap(find.text(S.tabs[1]).last);
         await tester.pumpAndSettle();
         expect(
           find.text(

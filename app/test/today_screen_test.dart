@@ -6,10 +6,19 @@ import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/data/usage_source_factory.dart';
 import 'package:bible_reminder/domain/goal.dart';
+import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:bible_reminder/screens/album_screen.dart';
+import 'package:bible_reminder/screens/start_screen.dart';
+import 'package:bible_reminder/screens/today_screen.dart';
+import 'package:bible_reminder/ui/editorial_theme.dart';
+import 'package:bible_reminder/ui/format.dart';
+import 'package:bible_reminder/ui/strings.dart';
+import 'package:bible_reminder/ui/widgets/milestone_card.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class FakeSource implements UsageSource {
@@ -37,9 +46,6 @@ class FakeSource implements UsageSource {
   }
 }
 
-// Task 9 rewrites this screen and its copy, so these cases wait for it.
-const rewrittenInTask9 = true;
-
 // The journal screen and its copy are rewritten in Task 10.
 const rewrittenInTask10 = true;
 
@@ -53,7 +59,7 @@ void main() {
       databaseFactory: databaseFactoryFfi,
       path: '${dir.path}/test.db',
     );
-    await store.save(Goal.parse('15')!);
+    await store.save(Goal.parse('20')!);
   });
   tearDown(() async {
     await store.close();
@@ -75,6 +81,7 @@ void main() {
     DateTime? date,
     DateTime Function()? clock,
     Duration Function()? deviceOffset,
+    bool withShell = true,
   }) async {
     final effectiveClock = clock ?? () => date ?? DateTime(2026, 1, 1);
     source.measuredDateKey ??= key(effectiveClock());
@@ -85,11 +92,29 @@ void main() {
       deviceOffset: deviceOffset,
       platform: TargetPlatform.android,
     );
-    await store.writeSetting(Setting.readerPackage, 'reader');
-    await store.writeSetting(Setting.installDate, '2020-01-01');
+    // The store is real I/O, so every write and the first load run outside the
+    // fake-async zone; the shell then finds the state already loaded.
     await tester.runAsync(() async {
-      await tester.pumpWidget(MyApp(controller: controller));
+      await store.writeSetting(Setting.readerPackage, 'reader');
+      await store.writeSetting(Setting.installDate, '2020-01-01');
+      await store.writeSetting(Setting.onboardingDone, '1');
       await controller.load();
+      await tester.pumpWidget(
+        withShell
+            ? MyApp(controller: controller)
+            : MaterialApp(
+                theme: editorialTheme,
+                home: Scaffold(
+                  body: TodayScreen(
+                    controller: controller,
+                    onEditGoal: () {},
+                    onSettings: () {},
+                    onChooseApp: () {},
+                    onOpenPainting: () {},
+                  ),
+                ),
+              ),
+      );
     });
     await settle(tester);
   }
@@ -100,7 +125,7 @@ void main() {
       status: UsageStatus.measured,
       seconds: seconds,
     ),
-    goalMinutes: 15,
+    goalMinutes: 20,
     isToday: false,
     now: DateTime.utc(2026, 1, 1),
   );
@@ -129,129 +154,217 @@ void main() {
     expect(day.seconds, isNull);
   });
 
+  testWidgets('measured under goal shows 14 / 20 min and 6 min left today', (
+    tester,
+  ) async {
+    await show(tester, FakeSource(UsageStatus.measured, 14 * 60));
+    expect(find.text('14 / 20 min'), findsOneWidget);
+    expect(find.text(S.leftToday(6)), findsOneWidget);
+    expect(find.text(longDate(controller.anchor!)), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      closeTo(0.7, 0.001),
+    );
+  });
+
+  testWidgets('the title is the serif Today heading', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 14 * 60));
+    final title = tester.widget<Text>(find.text(S.tabs[0]).first);
+    expect(title.style?.fontFamily, 'Newsreader');
+    expect(title.style?.fontSize, 30);
+  });
+
+  testWidgets('at goal shows Goal reached', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 20 * 60));
+    expect(find.text('20 / 20 min'), findsOneWidget);
+    expect(find.text(S.goalReached), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      1.0,
+    );
+  });
+
+  testWidgets('over goal shows 10 min over goal', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 30 * 60));
+    expect(find.text('30 / 20 min'), findsOneWidget);
+    expect(find.text(S.overGoal(10)), findsOneWidget);
+  });
+
   for (final entry in [
-    (12, 'Còn 3 phút', .8),
-    (15, 'Đã đạt mục tiêu', 1.0),
-    (18, 'Vượt 3 phút', 1.0),
-    (0, 'Còn 15 phút', 0.0),
+    (UsageStatus.pending, S.notReady),
+    (UsageStatus.unavailable, S.cantMeasure),
+    (UsageStatus.reportOnly, S.reportOnly),
   ]) {
-    testWidgets('measured ${entry.$1} minutes', skip: rewrittenInTask9, (
-      tester,
-    ) async {
-      await show(tester, FakeSource(UsageStatus.measured, entry.$1 * 60));
-      expect(find.text('${entry.$1} phút'), findsOneWidget);
-      expect(find.text(entry.$2), findsOneWidget);
-      expect(
-        tester
-            .widget<LinearProgressIndicator>(
-              find.byType(LinearProgressIndicator),
-            )
-            .value,
-        entry.$3,
-      );
-    });
-  }
-  for (final entry in [
-    (UsageStatus.permissionMissing, 'Cần quyền truy cập sử dụng để đo.'),
-    (UsageStatus.pending, 'Số đo hôm nay chưa sẵn sàng.'),
-    (UsageStatus.unavailable, 'Môi trường này không thể đo.'),
-    (UsageStatus.reportOnly, 'Số liệu chỉ có trong báo cáo trên iPhone.'),
-  ]) {
-    testWidgets('${entry.$1} has no numeric bar', skip: rewrittenInTask9, (
+    testWidgets('${entry.$1.name} shows its line and no figure', (
       tester,
     ) async {
       await show(tester, FakeSource(entry.$1));
       expect(find.text(entry.$2), findsOneWidget);
+      expect(find.textContaining('/ 20 min'), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
-      expect(find.text('0 phút'), findsNothing);
-      expect(
-        find.text(
-          'Tháng này (tính đến hôm nay): chưa có số liệu (thiếu 1 ngày)',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Năm nay (tính đến hôm nay): chưa có số liệu (thiếu 1 ngày)'),
-        findsOneWidget,
-      );
-      if (entry.$1 == UsageStatus.permissionMissing) {
-        expect(find.text('Mở cài đặt'), findsOneWidget);
-      }
     });
   }
-  testWidgets(
-    'January first labels both totals elapsed',
-    skip: rewrittenInTask9,
-    (tester) async {
-      await show(tester, FakeSource(UsageStatus.measured, 720));
-      expect(
-        find.text('Tháng này (tính đến hôm nay): 12 phút'),
-        findsOneWidget,
-      );
-      expect(find.text('Năm nay (tính đến hôm nay): 12 phút'), findsOneWidget);
-    },
-  );
-  testWidgets(
-    'first of another month labels elapsed and year missing days',
-    skip: rewrittenInTask9,
-    (tester) async {
-      await show(
-        tester,
-        FakeSource(UsageStatus.measured, 720),
-        date: DateTime(2026, 3, 1),
-      );
-      expect(
-        find.text('Tháng này (tính đến hôm nay): 12 phút'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Năm nay (tính đến hôm nay): 12 phút (thiếu 59 ngày)'),
-        findsOneWidget,
-      );
-    },
-  );
-  testWidgets('month gap is counted', skip: rewrittenInTask9, (tester) async {
-    await tester.runAsync(() => add(DateTime(2026, 3, 1), 60));
+
+  testWidgets('permission missing never shows minutes', (tester) async {
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('vn.biblereminder/usage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+
+    await show(tester, FakeSource(UsageStatus.permissionMissing));
+    expect(find.text(S.allowAccess), findsOneWidget);
+    expect(find.textContaining('/ 20 min'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    await tester.tap(find.text(S.openSettings));
+    await tester.pump();
+    expect(calls.single.method, 'openUsageAccessSettings');
+  });
+
+  testWidgets('reader missing shows choose app', (tester) async {
+    await show(tester, FakeSource(UsageStatus.readerMissing));
+    expect(find.text(S.readerMissing), findsOneWidget);
+    expect(find.textContaining('/ 20 min'), findsNothing);
+
+    await tester.tap(find.text(S.chooseApp));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderPicker), findsOneWidget);
+  });
+
+  testWidgets('unseen milestone notice opens card and marks seen', (
+    tester,
+  ) async {
+    await show(tester, FakeSource(UsageStatus.measured, 20 * 60));
+    final unseen = controller.milestones.where((m) => !m.seen).toList();
+    expect(unseen, isNotEmpty);
+    final notice = '${S.newMilestone} · ${milestoneLabel(unseen.last.code)}';
+    expect(find.text(notice), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text(notice));
+      for (
+        var waits = 0;
+        waits < 100 && find.byType(MilestoneCard).evaluate().isEmpty;
+        waits++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.byType(MilestoneCard), findsOneWidget);
+    expect(find.text(milestoneLabel(unseen.last.code)), findsOneWidget);
+
+    final stored = await tester.runAsync(store.readMilestones);
+    expect(stored!.every((milestone) => milestone.seen), isTrue);
+  });
+
+  testWidgets('month and year use formatDuration', (tester) async {
+    await tester.runAsync(() async {
+      await add(DateTime(2026, 1, 5), 3 * 3600);
+      await add(DateTime(2026, 3, 1), 3600);
+    });
     await show(
       tester,
-      FakeSource(UsageStatus.measured, 720),
-      date: DateTime(2026, 3, 3),
+      FakeSource(UsageStatus.measured, 12 * 60),
+      date: DateTime(2026, 3, 2),
     );
+    expect(find.text(S.thisMonth), findsOneWidget);
+    expect(find.text(S.thisYear), findsOneWidget);
+    expect(find.text(formatDuration(4320)), findsOneWidget);
+    expect(find.text(formatDuration(15120)), findsOneWidget);
+  });
+
+  testWidgets('month and year show 0 min when nothing was measured', (
+    tester,
+  ) async {
+    await show(tester, FakeSource(UsageStatus.permissionMissing));
+    expect(find.text(formatDuration(0)), findsNWidgets(2));
+  });
+
+  testWidgets('the goal pill opens the goal editor', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 12 * 60));
+    await tester.tap(find.text(S.goalPill(20)));
+    await tester.pumpAndSettle();
+    expect(find.byType(GoalPicker), findsOneWidget);
+  });
+
+  testWidgets('the painting tile opens the album', (tester) async {
+    await show(tester, FakeSource(UsageStatus.measured, 12 * 60));
     expect(
-      find.text('Tháng này (tính đến hôm nay): 13 phút (thiếu 1 ngày)'),
+      find.text(S.pieceAway('The Seed', 1, formatDuration(3 * 60))),
       findsOneWidget,
     );
+    await tester.tap(
+      find.text(S.pieceAway('The Seed', 1, formatDuration(3 * 60))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TodayScreen), findsNothing);
+    expect(find.byType(AlbumScreen), findsOneWidget);
   });
+
+  testWidgets('a complete album shows the all complete line', (tester) async {
+    await tester.runAsync(() => add(DateTime(2026, 1, 5), 3000 * 60));
+    await show(tester, FakeSource(UsageStatus.measured, 12 * 60));
+    expect(find.text(S.allComplete), findsOneWidget);
+  });
+
   testWidgets(
-    'fully measured month remains explicitly elapsed',
-    skip: rewrittenInTask9,
+    'today fits a small screen at double text size with 48dp targets',
     (tester) async {
-      await tester.runAsync(() async {
-        for (var day = 1; day < 32; day++) {
-          await add(DateTime(2026, 3, day), 60);
-        }
-      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final semantics = tester.ensureSemantics();
+
+      // The screen alone: the shell's tab bar has its own size budget.
       await show(
         tester,
-        FakeSource(UsageStatus.measured, 720),
-        date: DateTime(2026, 3, 31),
+        FakeSource(UsageStatus.measured, 14 * 60),
+        withShell: false,
       );
+      expect(tester.takeException(), isNull);
+      expect(find.text('14 / 20 min'), findsOneWidget);
+      expect(find.bySemanticsLabel(S.settings), findsOneWidget);
       expect(
-        find.text('Tháng này (tính đến hôm nay): 42 phút'),
-        findsOneWidget,
+        tester.getSize(find.bySemanticsLabel(S.settings)),
+        const Size(48, 48),
       );
+      final pill = find.ancestor(
+        of: find.text(S.goalPill(20)),
+        matching: find.byType(InkWell),
+      );
+      expect(tester.getSize(pill.first).height, greaterThanOrEqualTo(48));
+      semantics.dispose();
     },
   );
+
   testWidgets(
     'tab return does not refresh; resume refreshes and discards stale today',
-    skip: rewrittenInTask9,
     (tester) async {
-      final source = FakeSource(UsageStatus.measured, 720);
+      final source = FakeSource(UsageStatus.measured, 12 * 60);
       await show(tester, source);
       expect(source.calls, 7);
-      await tester.tap(find.text('Hôm nay').last);
+      await tester.tap(find.text(S.tabs[1]).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(S.tabs[0]).last);
       await tester.pumpAndSettle();
       expect(source.calls, 7);
+      expect(find.text('12 / 20 min'), findsOneWidget);
+
       source.status = UsageStatus.pending;
       source.seconds = null;
       await tester.runAsync(() async {
@@ -262,12 +375,12 @@ void main() {
       });
       await settle(tester);
       expect(source.calls, 14);
-      expect(find.text('Số đo hôm nay chưa sẵn sàng.'), findsOneWidget);
-      expect(find.text('12 phút'), findsNothing);
-      expect(find.textContaining('12 phút'), findsNothing);
+      expect(find.text(S.notReady), findsOneWidget);
+      expect(find.text('12 / 20 min'), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
     },
   );
+
   testWidgets(
     'shell hands the day list to the journal',
     skip: rewrittenInTask10,

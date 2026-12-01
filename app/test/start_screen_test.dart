@@ -626,7 +626,7 @@ void main() {
       await controller.load();
     });
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sửa mục tiêu'));
+    await tester.tap(find.text(S.goalPill(20)));
     await tester.pumpAndSettle();
     expect(find.text(S.dailyGoal), findsOneWidget);
 
