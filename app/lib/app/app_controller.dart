@@ -53,6 +53,7 @@ class AppController extends ChangeNotifier {
 
   UsageSource? _source;
   int _request = 0;
+  bool _switchingReader = false;
   Future<void>? _loading;
 
   Future<void> load() => _loading ??= _load();
@@ -86,6 +87,8 @@ class AppController extends ChangeNotifier {
   /// Measures every local day since install (at most a week) and reloads the
   /// stored totals; only the newest refresh may publish its result.
   Future<void> refresh() async {
+    // R29: while a reader choice is still being stored, nothing is measured.
+    if (_switchingReader) return;
     final request = ++_request;
     final instant = _clock();
     final deviceOffset =
@@ -184,6 +187,7 @@ class AppController extends ChangeNotifier {
       );
       if (installed.isAfter(start)) start = installed;
     }
+    final readerSince = await _readerSince();
     UsageDay? result;
     for (
       var date = start;
@@ -191,11 +195,21 @@ class AppController extends ChangeNotifier {
       date = date.add(const Duration(days: 1))
     ) {
       if (request != _request) return null;
+      var windowStart = date.subtract(offset);
+      final windowEnd = date.add(const Duration(days: 1)).subtract(offset);
+      if (readerSince != null) {
+        // R28: a switch never measures reading from before it. Days that end
+        // before the switch are skipped, and the switch day starts at the switch
+        // instant. The max merge keeps the larger of the two readers' same-day
+        // values, so that day can undercount by up to the pre-switch minutes.
+        if (!windowEnd.isAfter(readerSince)) continue;
+        if (windowStart.isBefore(readerSince)) windowStart = readerSince;
+      }
       final day = await coordinator.refresh(
         DayWindow(
           localDateKey: _dateKey(date),
-          startUtc: date.subtract(offset),
-          endUtc: date.add(const Duration(days: 1)).subtract(offset),
+          startUtc: windowStart,
+          endUtc: windowEnd,
         ),
         observedAt: instant,
         goalMinutes: goalMinutes,
@@ -206,6 +220,15 @@ class AppController extends ChangeNotifier {
     return result;
   }
 
+  Future<DateTime?> _readerSince() async {
+    final value = int.tryParse(
+      await store.readSetting(Setting.readerSince) ?? '',
+    );
+    return value == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+  }
+
   Future<void> saveGoal(Goal value) async {
     await store.saveGoal(value);
     goal = value;
@@ -214,14 +237,34 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setReader(String package, String label) async {
-    // Swap before the first await (R17): a refresh that starts while the
-    // choice is still being persisted must already measure with the new reader.
+    // R29: invalidate running refreshes at once, but keep measuring the old
+    // reader until the whole choice is stored, so a failed save can never leave
+    // the app measuring a reader that a restart would not remember.
+    final switchedAt = _clock().toUtc();
     _request++;
+    _switchingReader = true;
+    final previousPackage = readerPackage;
+    final previousLabel = readerLabel;
+    try {
+      await store.writeSetting(Setting.readerPackage, package);
+      await store.writeSetting(Setting.readerLabel, label);
+      await store.writeSetting(
+        Setting.readerSince,
+        '${switchedAt.millisecondsSinceEpoch}',
+      );
+    } catch (_) {
+      // Best effort: put storage back on the reader the app still measures.
+      try {
+        await store.writeSetting(Setting.readerPackage, previousPackage);
+        await store.writeSetting(Setting.readerLabel, previousLabel);
+      } catch (_) {}
+      rethrow;
+    } finally {
+      _switchingReader = false;
+    }
     readerPackage = package;
     readerLabel = label;
     _source = _sourceFor(package);
-    await store.writeSetting(Setting.readerPackage, package);
-    await store.writeSetting(Setting.readerLabel, label);
     await refresh();
     await _scheduleReminder(enabled: reminderEnabled, minutes: reminderMinutes);
   }

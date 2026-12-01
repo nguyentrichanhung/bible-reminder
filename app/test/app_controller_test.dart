@@ -21,6 +21,7 @@ class RecordingSource implements UsageSource {
   int? seconds;
   String? measuredDateKey;
   final askedKeys = <String>[];
+  final windows = <DayWindow>[];
 
   /// Blocks the next read; [entered] completes once that read is waiting.
   Completer<void>? gate;
@@ -32,6 +33,7 @@ class RecordingSource implements UsageSource {
   @override
   Future<UsageDay> readDay(DayWindow day) async {
     askedKeys.add(day.localDateKey);
+    windows.add(day);
     final key = day.localDateKey;
     final result = measuredDateKey != null && measuredDateKey != key
         ? UsageStatus.pending
@@ -52,16 +54,18 @@ class RecordingSource implements UsageSource {
 }
 
 /// A store that can hold the reader-choice write, so a refresh can start while
-/// the choice is still being persisted.
+/// the choice is still being persisted, or fail one setting write.
 class GatedStore implements LocalStore {
   GatedStore(this._inner);
 
   final LocalStore _inner;
   Completer<void>? gate;
   final writing = Completer<void>();
+  String? failOn;
 
   @override
   Future<void> writeSetting(String key, String? value) async {
+    if (key == failOn) throw StateError('$key write failed');
     final held = gate;
     if (held != null && key == Setting.readerPackage) {
       gate = null;
@@ -302,9 +306,7 @@ void main() {
     },
   );
 
-  test(
-    'a refresh during the reader switch measures only the new reader',
-    () async {
+  test('a refresh during the reader switch measures nothing', () async {
       final oldReader = RecordingSource(status: UsageStatus.pending);
       final newReader = RecordingSource(seconds: 120);
       final gated = GatedStore(store);
@@ -324,22 +326,141 @@ void main() {
       gated.gate = release;
       final switching = controller.setReader('b', 'Reader B');
       await gated.writing.future;
-      expect(controller.readerPackage, 'b');
+      // R29: the live reader only changes once every write succeeded.
+      expect(controller.readerPackage, 'com.reader');
 
       // The choice is still being persisted while this refresh runs.
       await controller.refresh();
 
       expect(oldReader.askedKeys, isEmpty);
-      expect(newReader.askedKeys, contains('2026-12-01'));
-      final stored = await store.readDays('2026-11-25', '2026-12-02');
-      expect(stored.map((day) => day.seconds), everyElement(120));
+      expect(newReader.askedKeys, isEmpty);
 
       release.complete();
       await switching;
       expect(controller.readerPackage, 'b');
+      expect(newReader.askedKeys, ['2026-12-01']);
       expect(controller.today!.seconds, 120);
     },
   );
+
+  test('a failed package write keeps the old reader in use', () async {
+    final oldReader = RecordingSource(seconds: 1200);
+    final newReader = RecordingSource(seconds: 60);
+    final gated = GatedStore(store)..failOn = Setting.readerPackage;
+    final controller = AppController(
+      store: gated,
+      sourceFor: (readerPackage) =>
+          readerPackage == 'b' ? newReader : oldReader,
+      clock: () => DateTime.utc(2026, 12, 1, 10),
+      deviceOffset: () => Duration.zero,
+      platform: TargetPlatform.android,
+    );
+    await controller.load();
+    oldReader.askedKeys.clear();
+
+    await expectLater(
+      controller.setReader('b', 'Reader B'),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(controller.readerPackage, 'com.reader');
+    expect(controller.readerLabel, isNull);
+    expect(await store.readSetting(Setting.readerPackage), 'com.reader');
+    expect(await store.readSetting(Setting.readerLabel), isNull);
+
+    // A resume still measures the old reader, never the reader that failed.
+    await controller.refresh();
+    expect(newReader.askedKeys, isEmpty);
+    expect(oldReader.askedKeys, contains('2026-12-01'));
+  });
+
+  test('a failed label write restores the stored reader', () async {
+    final oldReader = RecordingSource(seconds: 1200);
+    final newReader = RecordingSource(seconds: 60);
+    final gated = GatedStore(store)..failOn = Setting.readerLabel;
+    final controller = AppController(
+      store: gated,
+      sourceFor: (readerPackage) =>
+          readerPackage == 'b' ? newReader : oldReader,
+      clock: () => DateTime.utc(2026, 12, 1, 10),
+      deviceOffset: () => Duration.zero,
+      platform: TargetPlatform.android,
+    );
+    await controller.load();
+    oldReader.askedKeys.clear();
+
+    await expectLater(
+      controller.setReader('b', 'Reader B'),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(controller.readerPackage, 'com.reader');
+    expect(controller.readerLabel, isNull);
+    expect(await store.readSetting(Setting.readerPackage), 'com.reader');
+    expect(await store.readSetting(Setting.readerLabel), isNull);
+
+    await controller.refresh();
+    expect(newReader.askedKeys, isEmpty);
+    expect(oldReader.askedKeys, contains('2026-12-01'));
+  });
+
+  test('a reader switch never credits days before the switch', () async {
+    final first = RecordingSource(seconds: 1200);
+    final second = RecordingSource(seconds: 90000)
+      ..measuredDateKey = '2026-11-25';
+    final controller = controllerFor(
+      first,
+      sourceFor: (readerPackage) => readerPackage == 'b' ? second : first,
+    );
+    await controller.load();
+    final before = {
+      for (final day in await store.readDays('2026-11-25', '2026-12-02'))
+        day.localDateKey: day.seconds,
+    };
+    final albumBefore = (await store.readAlbum()).unlockedPieceIds;
+    final milestonesBefore = {
+      for (final milestone in await store.readMilestones()) milestone.code,
+    };
+    expect(milestonesBefore, contains('goal-days:7'));
+
+    await controller.setReader('b', 'Reader B');
+
+    expect(second.askedKeys, ['2026-12-01']);
+    final after = {
+      for (final day in await store.readDays('2026-11-25', '2026-12-02'))
+        day.localDateKey: day.seconds,
+    };
+    expect(after, before);
+    expect((await store.readAlbum()).unlockedPieceIds, albumBefore);
+    expect(
+      {for (final milestone in await store.readMilestones()) milestone.code},
+      milestonesBefore,
+    );
+  });
+
+  test('a same-day reader switch starts the day at the switch', () async {
+    final first = RecordingSource(status: UsageStatus.pending);
+    final second = RecordingSource(seconds: 120);
+    final controller = controllerFor(
+      first,
+      sourceFor: (readerPackage) => readerPackage == 'b' ? second : first,
+    );
+    await controller.load();
+
+    await controller.setReader('b', 'Reader B');
+
+    final window = second.windows.single;
+    expect(window.localDateKey, '2026-12-01');
+    expect(window.startUtc, DateTime.utc(2026, 12, 1, 10));
+    expect(window.endUtc, DateTime.utc(2026, 12, 2));
+  });
+
+  test('without a stored switch time catch-up keeps whole days', () async {
+    final source = RecordingSource();
+    await controllerFor(source).load();
+
+    expect(source.windows.first.startUtc, DateTime.utc(2026, 11, 25));
+  });
 
   test('an old reader cannot publish or store after a reader switch', () async {
     final oldReader = RecordingSource(status: UsageStatus.pending);

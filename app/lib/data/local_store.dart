@@ -9,6 +9,7 @@ import 'goal_store.dart';
 abstract final class Setting {
   static const readerPackage = 'reader_package';
   static const readerLabel = 'reader_label';
+  static const readerSince = 'reader_since';
   static const reminderEnabled = 'reminder_enabled';
   static const reminderMinutes = 'reminder_minutes';
   static const installDate = 'install_date';
