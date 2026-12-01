@@ -36,6 +36,7 @@ class AndroidUsageSource implements UsageSource {
         'measured' => UsageStatus.measured,
         'permissionMissing' => UsageStatus.permissionMissing,
         'pending' => UsageStatus.pending,
+        'readerMissing' => UsageStatus.readerMissing,
         _ => UsageStatus.unavailable,
       };
       final seconds = result['seconds'];

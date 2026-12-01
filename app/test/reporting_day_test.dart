@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/domain/goal.dart';
@@ -45,26 +46,25 @@ void main() {
         dir = await Directory.systemTemp.createTemp();
         store = await open();
         await store.save(Goal.parse('20')!);
+        await store.writeSetting(Setting.readerPackage, 'reader');
+        await store.writeSetting(Setting.installDate, '2026-11-30');
       });
       addTearDown(() async {
         await store.close();
         await dir.delete(recursive: true);
       });
       final source = SessionSource();
-      late Future<void> refresh;
       Future<void> launch(Duration offset) async {
+        final controller = AppController(
+          store: store,
+          sourceFor: (_) => source,
+          clock: () => DateTime.utc(2026, 11, 30, 23),
+          deviceOffset: () => offset,
+          platform: TargetPlatform.android,
+        );
         await tester.runAsync(() async {
-          await tester.pumpWidget(
-            MyApp(
-              store: store,
-              usageSource: source,
-              clock: () => DateTime.utc(2026, 11, 30, 23),
-              deviceOffset: () => offset,
-              onRefreshStarted: (future) => refresh = future,
-            ),
-          );
-          await refresh;
-          await store.load();
+          await tester.pumpWidget(MyApp(controller: controller));
+          await controller.load();
         });
         await tester.pump();
       }

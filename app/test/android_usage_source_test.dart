@@ -41,6 +41,20 @@ void main() {
     expect(value.status, UsageStatus.measured);
     expect(value.seconds, 12);
   });
+  test('a removed reading app maps to readerMissing', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          channel,
+          (_) async => {
+            'date': day.localDateKey,
+            'status': 'readerMissing',
+          },
+        );
+    final value = await AndroidUsageSource(readerPackage: 'reader')
+        .readDay(day);
+    expect(value.status, UsageStatus.readerMissing);
+    expect(value.seconds, isNull);
+  });
   test('permission denial never becomes zero', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

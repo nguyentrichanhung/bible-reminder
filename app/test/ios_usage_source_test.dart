@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/data/ios_usage_source.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
@@ -66,29 +67,28 @@ void main() {
             path: '${dir.path}/test.db',
           );
           await store.save(Goal.parse('15')!);
+          await store.writeSetting(Setting.onboardingDone, '1');
+          await store.writeSetting(Setting.installDate, '2025-01-01');
         });
         addTearDown(() async {
           await store.close();
           await dir.delete(recursive: true);
         });
-        late Future<void> refresh;
         final source = reportOnly
             ? ReportOnlySource()
             : createUsageSource(
                 platform: TargetPlatform.iOS,
                 readerPackage: 'reader',
               );
+        final controller = AppController(
+          store: store,
+          sourceFor: (_) => source,
+          clock: () => DateTime(2026),
+          platform: TargetPlatform.iOS,
+        );
         await tester.runAsync(() async {
-          await tester.pumpWidget(
-            MyApp(
-              store: store,
-              usageSource: source,
-              clock: () => DateTime(2026),
-              onRefreshStarted: (f) => refresh = f,
-            ),
-          );
-          await refresh;
-          await store.load();
+          await tester.pumpWidget(MyApp(controller: controller));
+          await controller.load();
         });
         await tester.pump();
         expect(
@@ -113,7 +113,7 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('0 phút'), findsNothing);
-        await tester.tap(find.text('Bộ tranh'));
+        await tester.tap(find.text('Album'));
         await tester.pumpAndSettle();
         expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
         expect(
