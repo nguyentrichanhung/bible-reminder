@@ -1,0 +1,231 @@
+package vn.biblereminder.bible_reminder
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.ceil
+
+object ReminderLogic {
+    /** The next occurrence of [hour]:[minute] in [zone] that is strictly after [nowMillis]. */
+    fun nextTrigger(nowMillis: Long, hour: Int, minute: Int, zone: ZoneId): Long {
+        val date = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val today = date.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+        return if (today > nowMillis) {
+            today
+        } else {
+            date.plusDays(1).atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+        }
+    }
+
+    fun shouldNotify(seconds: Long?, goalMinutes: Int): Boolean =
+        seconds == null || seconds < goalMinutes * 60L
+
+    fun body(seconds: Long?, goalMinutes: Int): String? {
+        if (seconds == null) return null
+        val minutes = ceil((goalMinutes * 60L - seconds) / 60.0).toLong()
+        return "$minutes min to reach today's goal"
+    }
+}
+
+object ReminderScheduler {
+    private const val PREFS = "reminder"
+    private const val WINDOW_MILLIS = 10 * 60_000L
+
+    fun preferences(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun save(context: Context, hour: Int, minute: Int, packageName: String?, goalMinutes: Int, offsetSeconds: Int) {
+        preferences(context).edit()
+            .putBoolean("enabled", true)
+            .putInt("hour", hour)
+            .putInt("minute", minute)
+            .putString("package", packageName)
+            .putInt("goalMinutes", goalMinutes)
+            .putInt("offsetSeconds", offsetSeconds)
+            .apply()
+    }
+
+    /** Inexact on purpose: a 10-minute window needs no SCHEDULE_EXACT_ALARM permission. */
+    fun schedule(context: Context) {
+        val prefs = preferences(context)
+        if (!prefs.getBoolean("enabled", false)) return
+        val trigger = ReminderLogic.nextTrigger(
+            System.currentTimeMillis(),
+            prefs.getInt("hour", 0),
+            prefs.getInt("minute", 0),
+            ZoneId.systemDefault(),
+        )
+        context.getSystemService(AlarmManager::class.java)
+            .setWindow(AlarmManager.RTC_WAKEUP, trigger, WINDOW_MILLIS, alarm(context))
+    }
+
+    fun cancel(context: Context) {
+        preferences(context).edit().putBoolean("enabled", false).apply()
+        context.getSystemService(AlarmManager::class.java).cancel(alarm(context))
+    }
+
+    private fun alarm(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, ReminderReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+}
+
+class ReminderBridge(private val activity: Activity) : MethodChannel.MethodCallHandler {
+    private val waitingForPermission = mutableListOf<MethodChannel.Result>()
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "schedule" -> {
+                val hour = call.argument<Int>("hour")
+                val minute = call.argument<Int>("minute")
+                val goalMinutes = call.argument<Int>("goalMinutes")
+                if (hour == null || minute == null || goalMinutes == null) {
+                    result.error("invalid_arguments", "hour, minute and goalMinutes are required", null)
+                    return
+                }
+                ReminderScheduler.save(
+                    activity,
+                    hour,
+                    minute,
+                    call.argument<String>("package"),
+                    goalMinutes,
+                    call.argument<Int>("offsetSeconds") ?: 0,
+                )
+                ReminderScheduler.schedule(activity)
+                result.success(null)
+            }
+            "cancel" -> {
+                ReminderScheduler.cancel(activity)
+                result.success(null)
+            }
+            "requestPermission" -> requestPermission(result)
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun requestPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 33 ||
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        waitingForPermission.add(result)
+        if (waitingForPermission.size == 1) {
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERMISSION_REQUEST)
+        }
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray) {
+        if (requestCode != PERMISSION_REQUEST) return
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        val results = waitingForPermission.toList()
+        waitingForPermission.clear()
+        results.forEach { it.success(granted) }
+    }
+
+    private companion object {
+        const val PERMISSION_REQUEST = 7042
+    }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        try {
+            // The usage query must stay off the main thread, so goAsync keeps the process alive.
+            Thread {
+                try {
+                    try {
+                        notifyIfBehind(appContext)
+                    } finally {
+                        // Tomorrow's alarm is planned even when today's check fails.
+                        ReminderScheduler.schedule(appContext)
+                    }
+                } catch (_: RuntimeException) {
+                    // A failed reminder must never crash the app.
+                } finally {
+                    pending.finish()
+                }
+            }.start()
+        } catch (_: Throwable) {
+            pending.finish()
+        }
+    }
+
+    private fun notifyIfBehind(context: Context) {
+        val prefs = ReminderScheduler.preferences(context)
+        if (!prefs.getBoolean("enabled", false)) return
+        val packageName = prefs.getString("package", null)
+        val goalMinutes = prefs.getInt("goalMinutes", 0)
+        val seconds = if (packageName == null) null else todaySeconds(context, packageName, prefs.getInt("offsetSeconds", 0))
+        if (!ReminderLogic.shouldNotify(seconds, goalMinutes)) return
+        post(context, packageName, ReminderLogic.body(seconds, goalMinutes))
+    }
+
+    private fun todaySeconds(context: Context, packageName: String, offsetSeconds: Int): Long? {
+        val offsetMillis = offsetSeconds * 1000L
+        val localNow = System.currentTimeMillis() + offsetMillis
+        val start = localNow - Math.floorMod(localNow, 86_400_000L) - offsetMillis
+        val usage = readSelectedAppSeconds(context, packageName, start, start + 86_400_000L)
+        return if (usage.status == "measured") usage.seconds else null
+    }
+
+    private fun post(context: Context, packageName: String?, body: String?) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel("daily_reminder", "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+        manager.notify(
+            1,
+            NotificationCompat.Builder(context, "daily_reminder")
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Time to read")
+                .setContentText(body)
+                .setAutoCancel(true)
+                .setContentIntent(open(context, packageName))
+                .build(),
+        )
+    }
+
+    private fun open(context: Context, packageName: String?): PendingIntent {
+        val launch = packageName?.let { context.packageManager.getLaunchIntentForPackage(it) }
+        val intent = (launch ?: Intent(context, MainActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+}
+
+class RescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        ReminderScheduler.schedule(context)
+    }
+}
