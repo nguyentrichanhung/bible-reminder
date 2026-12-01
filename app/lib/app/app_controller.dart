@@ -338,8 +338,9 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
-    onboardingDone = true;
+    // Persist first: the app only leaves onboarding once the flag is stored.
     await store.writeSetting(Setting.onboardingDone, '1');
+    onboardingDone = true;
     notifyListeners();
   }
 

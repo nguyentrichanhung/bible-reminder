@@ -35,6 +35,7 @@ class FakeSource implements UsageSource {
 
 class FakeReminder extends ReminderChannel {
   int? scheduledMinutes;
+  bool granted = true;
 
   @override
   Future<void> schedule({
@@ -51,7 +52,7 @@ class FakeReminder extends ReminderChannel {
   Future<void> updateToday({required String dateKey, int? seconds}) async {}
 
   @override
-  Future<bool> requestPermission() async => true;
+  Future<bool> requestPermission() async => granted;
 }
 
 const youVersion = ReaderApp(
@@ -87,10 +88,19 @@ class FailingStore implements LocalStore {
   final LocalStore _inner;
   bool failGoalSave = false;
   bool failSettingWrite = false;
+
+  /// Fails only the writes of this key, so earlier writes have landed.
+  String? failKey;
+
+  /// Records every setting write, so a repeated tap is visible.
+  final settingWrites = <String>[];
   int goalSaves = 0;
 
   /// Holds the goal write open so a test can tap twice mid-save.
   Completer<void>? goalGate;
+
+  /// Holds the completion write open so a test can tap twice mid-save.
+  Completer<void>? settingGate;
 
   @override
   Future<void> saveGoal(Goal goal) async {
@@ -103,7 +113,12 @@ class FailingStore implements LocalStore {
 
   @override
   Future<void> writeSetting(String key, String? value) async {
-    if (failSettingWrite) throw StateError('setting write failed');
+    settingWrites.add(key);
+    if (failSettingWrite || key == failKey) {
+      throw StateError('setting write failed');
+    }
+    final gate = settingGate;
+    if (gate != null && key == Setting.onboardingDone) await gate.future;
     await _inner.writeSetting(key, value);
   }
 
@@ -415,6 +430,109 @@ void main() {
       ),
       '1',
     );
+  });
+
+  testWidgets('a pending reminder save ignores a second tap', (tester) async {
+    final controller = await pumpOnboarding(
+      tester,
+      existingGoal: true,
+      reminder: FakeReminder(),
+      wrapStore: FailingStore.new,
+    );
+    final store = controller.store as FailingStore;
+    await tester.tap(find.text(gateway.label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, S.cont));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.notNow));
+    await tester.pumpAndSettle();
+    expect(find.text(S.turnOnReminder), findsOneWidget);
+    store.settingWrites.clear();
+    store.settingGate = Completer<void>();
+
+    final turnOn = find.text(S.turnOnReminder);
+    await tester.tap(turnOn);
+    await tester.pump();
+    await tester.tap(turnOn);
+    await tester.pump();
+    expect(
+      store.settingWrites.where((key) => key == Setting.onboardingDone),
+      hasLength(1),
+    );
+
+    await tester.runAsync(() async {
+      store.settingGate!.complete();
+      for (
+        var waits = 0;
+        waits < 100 && !controller.onboardingDone;
+        waits++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(
+      store.settingWrites.where((key) => key == Setting.onboardingDone),
+      hasLength(1),
+    );
+    expect(controller.onboardingDone, isTrue);
+  });
+
+  testWidgets('a failed completion write stays on the reminder step', (
+    tester,
+  ) async {
+    final controller = await pumpOnboarding(
+      tester,
+      existingGoal: true,
+      reminder: FakeReminder(),
+      wrapStore: FailingStore.new,
+    );
+    final store = controller.store as FailingStore;
+    await tester.tap(find.text(gateway.label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, S.cont));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.notNow));
+    await tester.pumpAndSettle();
+
+    store.failKey = Setting.onboardingDone;
+    await tester.tap(find.text(S.skip));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantSave), findsOneWidget);
+    expect(find.text(S.reminderTitle), findsOneWidget);
+    expect(controller.onboardingDone, isFalse);
+    expect(
+      await tester.runAsync(
+        () => controller.store.readSetting(Setting.onboardingDone),
+      ),
+      '0',
+    );
+  });
+
+  testWidgets('a denied permission finishes with the reminder off', (
+    tester,
+  ) async {
+    final controller = await pumpOnboarding(
+      tester,
+      existingGoal: true,
+      reminder: FakeReminder()..granted = false,
+    );
+    await tester.tap(find.text(gateway.label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, S.cont));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.notNow));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(S.turnOnReminder));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.notificationsOff), findsOneWidget);
+    expect(controller.onboardingDone, isTrue);
+    expect(controller.reminderEnabled, isFalse);
   });
 
   testWidgets('permission granted while away advances to the reminder step', (

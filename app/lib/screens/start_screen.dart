@@ -85,12 +85,12 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
 
   Future<void> _saveGoal(Goal goal) => _runOnce(
     () => widget.controller.saveGoal(goal),
-    () {
+    () async {
       _minutes = goal.minutes;
       if (_isAndroid) {
         _goTo(_readerStep);
       } else {
-        _finish();
+        await widget.controller.completeOnboarding();
       }
     },
   );
@@ -100,13 +100,16 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
     if (reader == null) return Future<void>.value();
     return _runOnce(
       () => widget.controller.setReader(reader.package, reader.label),
-      () => _goTo(_accessStep),
+      () async => _goTo(_accessStep),
     );
   }
 
   /// Runs one write at a time: taps arriving while it is in flight are dropped,
   /// and a step the user has already left is not advanced again.
-  Future<void> _runOnce(Future<void> Function() write, VoidCallback next) async {
+  Future<void> _runOnce(
+    Future<void> Function() write,
+    Future<void> Function()? next,
+  ) async {
     if (_saving) return;
     setState(() => _saving = true);
     final step = _step;
@@ -120,7 +123,7 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
       if (mounted) setState(() => _saving = false);
     }
     if (failed || !mounted || _step != step) return;
-    next();
+    if (next != null) await next();
   }
 
   /// A failed write keeps the step as it is so the button can be tapped again.
@@ -162,20 +165,28 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _turnOnReminder() async {
-    await widget.controller.setReminder(
-      enabled: true,
-      minutes: _reminderMinutes,
+  Future<void> _turnOnReminder() => _finishOnboarding(enabled: true);
+
+  Future<void> _skipReminder() => _finishOnboarding(enabled: false);
+
+  /// The reminder and the completion are one guarded write: a denied notification
+  /// permission still finishes with the reminder off, and a failed write leaves
+  /// the step — and the button — as they were.
+  Future<void> _finishOnboarding({required bool enabled}) => _runOnce(() async {
+    final on = await widget.controller.setReminder(
+      enabled: enabled,
+      minutes: enabled ? _reminderMinutes : null,
     );
-    await _finish();
-  }
+    if (enabled && !on) _reportNotificationsOff();
+    await widget.controller.completeOnboarding();
+  }, null);
 
-  Future<void> _skipReminder() async {
-    await widget.controller.setReminder(enabled: false);
-    await _finish();
+  void _reportNotificationsOff() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text(S.notificationsOff)));
   }
-
-  Future<void> _finish() => widget.controller.completeOnboarding();
 
   @override
   Widget build(BuildContext context) {
