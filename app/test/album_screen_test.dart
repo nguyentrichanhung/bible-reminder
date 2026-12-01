@@ -7,6 +7,7 @@ import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/milestones.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
+import 'package:bible_reminder/screens/album_screen.dart';
 import 'package:bible_reminder/screens/painting_screen.dart';
 import 'package:bible_reminder/ui/editorial_theme.dart';
 import 'package:bible_reminder/ui/strings.dart';
@@ -96,7 +97,9 @@ void main() {
   testWidgets('summary counts completed paintings and total time', (
     tester,
   ) async {
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester);
     expect(find.text('1 of 12 paintings · 1 h 6 min read'), findsOneWidget);
     expect(find.text(S.allComplete), findsNothing);
@@ -114,14 +117,18 @@ void main() {
   testWidgets('current painting shows minutes to go, later ones Locked', (
     tester,
   ) async {
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester);
     expect(find.text('24 min to go'), findsOneWidget);
     expect(find.text(S.locked), findsNWidgets(10));
   });
 
   testWidgets('a complete painting shows its reference', (tester) async {
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester);
     expect(find.text('Mark 4:28'), findsOneWidget);
     expect(find.text('Mark 4:39'), findsNothing);
@@ -129,27 +136,73 @@ void main() {
 
   testWidgets('each painting tile names its opened pieces', (tester) async {
     final semantics = tester.ensureSemantics();
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
-    await show(tester);
-    expect(
-      find.bySemanticsLabel(S.paintingProgress('The Seed', 3)),
-      findsOneWidget,
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
     );
+    await show(tester);
+    final seed = find.bySemanticsLabel(S.paintingProgress('The Seed', 3));
+    expect(seed, findsOneWidget);
     expect(
       find.bySemanticsLabel(S.paintingProgress('Through the Storm', 0)),
       findsOneWidget,
     );
+    final hills = find.bySemanticsLabel(S.paintingProgress('The Hills', 0));
+    expect(hills, findsOneWidget);
     expect(
-      find.bySemanticsLabel(S.paintingProgress('The Hills', 0)),
-      findsOneWidget,
+      tester.getSemantics(hills),
+      isSemantics(isButton: true, label: S.paintingProgress('The Hills', 0)),
     );
+    expect(tester.getSize(hills).height, greaterThanOrEqualTo(48));
     semantics.dispose();
+  });
+
+  testWidgets('tapping a complete painting opens it and back returns', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
+    await show(tester);
+    await tester.tap(find.text('The Seed'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PaintingScreen), findsOneWidget);
+    expect(find.text('Completed Jan 5'), findsOneWidget);
+    expect(find.textContaining('full grain in the ear'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlbumScreen), findsOneWidget);
+    expect(find.text('1 of 12 paintings · 1 h 6 min read'), findsOneWidget);
+  });
+
+  testWidgets('tapping a locked painting opens only its opened pieces', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
+    await show(tester);
+    final hills = find.text('The Hills');
+    await tester.ensureVisible(hills);
+    await tester.pumpAndSettle();
+    await tester.tap(hills);
+    await tester.pumpAndSettle();
+    expect(find.byType(PaintingScreen), findsOneWidget);
+    expect(find.text('Wings and Mountains · 3 of 3'), findsOneWidget);
+    expect(find.text(S.locked), findsOneWidget);
+    expect(find.textContaining('lift up my eyes'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlbumScreen), findsOneWidget);
   });
 
   testWidgets('detail of a complete painting shows verse and date', (
     tester,
   ) async {
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester, album: false);
     await openDetail(tester, 0);
     expect(find.text('From Seed to Peace · 1 of 3'), findsOneWidget);
@@ -170,7 +223,9 @@ void main() {
     tester,
   ) async {
     // 91 minutes: the storm's first piece is open, the second is not.
-    await tester.runAsync(() => add('2026-01-04', 5500, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 5500, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester, album: false);
     await openDetail(tester, 1);
     expect(find.text('Through the Storm'), findsOneWidget);
@@ -181,7 +236,9 @@ void main() {
   });
 
   testWidgets('detail of a locked painting shows only Locked', (tester) async {
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester, album: false);
     await openDetail(tester, 2);
     expect(find.text('Green Pastures'), findsOneWidget);
@@ -234,7 +291,9 @@ void main() {
   testWidgets('iPhone shows the Screen Time line instead of the summary', (
     tester,
   ) async {
-    await tester.runAsync(() => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester, platform: TargetPlatform.iOS);
     expect(find.text(S.reportOnly), findsOneWidget);
     expect(find.textContaining('paintings ·'), findsNothing);
@@ -249,7 +308,9 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-    await tester.runAsync(() => add('2026-01-04', 5500, DateTime.utc(2026, 1, 5)));
+    await tester.runAsync(
+      () => add('2026-01-04', 5500, DateTime.utc(2026, 1, 5)),
+    );
     await show(tester);
     expect(tester.takeException(), isNull);
 

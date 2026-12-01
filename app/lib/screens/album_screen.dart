@@ -8,8 +8,9 @@ import '../ui/format.dart';
 import '../ui/strings.dart';
 import '../ui/widgets/painting_view.dart';
 import 'milestone_screen.dart';
+import 'painting_screen.dart';
 
-const _thumbShape = BorderRadius.all(Radius.circular(12));
+const _thumbShape = BorderRadius.all(Radius.circular(8));
 
 final _setTitle = TypeStyles.label.copyWith(color: Palette.muted);
 
@@ -87,32 +88,53 @@ class _PaintingRow extends StatelessWidget {
         : album.current?.picture.id == picture.id && toNext != null
         ? S.toGo(formatDuration(toNext * 60))
         : S.locked;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Palette.hairline)),
+    void open() => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PaintingScreen(state: state, album: album),
       ),
-      child: Row(
-        children: [
-          _Thumb(state: state),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 3,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(picture.title, style: TypeStyles.body),
-                const SizedBox(height: 4),
-                _Dots(state: state),
-              ],
-            ),
+    );
+    // The row announces itself as one button; the art and the facts inside are
+    // already covered by the progress label.
+    return Semantics(
+      button: true,
+      label: S.paintingProgress(picture.title, state.revealedCount),
+      onTap: open,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: open,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: Palette.hairline)),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 2,
-            child: Text(fact, style: TypeStyles.meta, textAlign: TextAlign.end),
+          child: Row(
+            children: [
+              _Thumb(state: state),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(picture.title, style: TypeStyles.body),
+                    const SizedBox(height: 4),
+                    _Dots(state: state),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  fact,
+                  style: TypeStyles.meta,
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
