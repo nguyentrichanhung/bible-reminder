@@ -16,25 +16,60 @@ abstract final class Ink {
 /// Newsreader for reading, Inter Tight for the interface, JetBrains Mono for
 /// dates and secondary facts.
 abstract final class TypeStyles {
-  static const title = TextStyle(fontFamily: 'Newsreader', fontSize: 30);
+  static const title = TextStyle(
+    fontFamily: 'Newsreader',
+    fontSize: 30,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
+  );
   static const display = TextStyle(
     fontFamily: 'Newsreader',
     fontSize: 88,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
     fontFeatures: [FontFeature.tabularFigures()],
   );
-  static const figure = TextStyle(fontFamily: 'Newsreader', fontSize: 44);
+  static const figure = TextStyle(
+    fontFamily: 'Newsreader',
+    fontSize: 44,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
   static const verse = TextStyle(
     fontFamily: 'Newsreader',
     fontSize: 17,
     height: 1.45,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
   );
-  static const body = TextStyle(fontFamily: 'InterTight', fontSize: 15);
-  static const label = TextStyle(fontFamily: 'InterTight', fontSize: 13);
+  static const body = TextStyle(
+    fontFamily: 'InterTight',
+    fontSize: 15,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
+  );
+  static const label = TextStyle(
+    fontFamily: 'InterTight',
+    fontSize: 13,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
+  );
   static const meta = TextStyle(
     fontFamily: 'JetBrainsMono',
     fontSize: 11,
     color: Ink.muted,
+    fontWeight: FontWeight.w400,
+    fontVariations: [FontVariation('wght', 400)],
   );
+
+  /// Restyling weight needs both [TextStyle.fontWeight] and the matching `wght`
+  /// axis, otherwise a variable font keeps the instance of its base style.
+  static TextStyle weighted(TextStyle style, FontWeight weight) =>
+      style.copyWith(
+        fontWeight: weight,
+        fontVariations: [FontVariation('wght', weight.value.toDouble())],
+      );
 }
 
 final editorialTheme = ThemeData(
@@ -109,9 +144,12 @@ final editorialTheme = ThemeData(
       ),
     ),
     labelTextStyle: WidgetStateProperty.resolveWith(
-      (states) => TypeStyles.label.copyWith(
-        color: states.contains(WidgetState.selected) ? Colors.white : Ink.muted,
-      ),
+      (states) => states.contains(WidgetState.selected)
+          ? TypeStyles.weighted(
+              TypeStyles.label,
+              FontWeight.w500,
+            ).copyWith(color: Ink.ink)
+          : TypeStyles.label.copyWith(color: Ink.muted),
     ),
   ),
 );
