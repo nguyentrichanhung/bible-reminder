@@ -37,7 +37,7 @@ void main() {
               : label == 'Nhật ký'
               ? 'Chi tiết'
               : label == 'Bộ tranh'
-              ? 'Hạt giống'
+              ? 'The Seed'
               : 'Chưa có bài đăng',
         ),
         findsOneWidget,

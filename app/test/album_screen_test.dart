@@ -80,7 +80,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Bộ tranh'));
       await tester.pumpAndSettle();
-      expect(find.text('Hạt giống'), findsOneWidget);
+      expect(find.text('The Seed'), findsOneWidget);
       expect(find.text('Đã mở 1/3 mảnh'), findsOneWidget);
       expect(find.text('Mốc tiếp theo: 30 phút'), findsOneWidget);
       expect(find.byType(CustomPaint), findsWidgets);

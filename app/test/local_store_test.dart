@@ -337,6 +337,26 @@ void main() {
     await store.unlockPieces({'one'});
     expect(await store.readUnlockedPieces(), {'one', 'two'});
   });
+  test('album dates each piece with the upsert clock', () async {
+    await store.upsertMeasuredDay(
+      measured('2026-11-28', 15 * 60),
+      goalMinutes: 15,
+      isToday: false,
+      now: t0,
+    );
+    final partial = await store.readAlbum();
+    expect(partial.pictures.first.revealedCount, 1);
+    expect(partial.pictures.first.completedAt, isNull);
+    await store.upsertMeasuredDay(
+      measured('2026-11-29', 45 * 60),
+      goalMinutes: 15,
+      isToday: false,
+      now: t1,
+    );
+    final complete = await store.readAlbum();
+    expect(complete.pictures.first.complete, isTrue);
+    expect(complete.pictures.first.completedAt, t1);
+  });
   test('album counts only measured days and keeps unlocks after correction and reopening', () async {
     for (final status in UsageStatus.values.where(
       (s) => s != UsageStatus.measured,

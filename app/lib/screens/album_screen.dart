@@ -32,14 +32,14 @@ class AlbumScreen extends StatelessWidget {
         for (final picture in state.pictures) ...[
           const SizedBox(height: 24),
           Text(
-            picture.picture.name,
+            picture.picture.title,
             style: Theme.of(context).textTheme.titleLarge,
           ),
           Text('Đã mở ${picture.revealedCount}/3 mảnh'),
           const SizedBox(height: 8),
           Semantics(
             label:
-                '${picture.picture.name}: đã mở ${picture.revealedCount}/3 mảnh',
+                '${picture.picture.title}: đã mở ${picture.revealedCount}/3 mảnh',
             child: AspectRatio(
               aspectRatio: 2,
               child: CustomPaint(painter: _PicturePainter(picture)),

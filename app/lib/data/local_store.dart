@@ -197,7 +197,7 @@ class LocalStore implements GoalStore {
         'observed_at': observedAt,
         'goal_minutes': storedGoal,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await _evaluateAlbum(txn);
+      await _evaluateAlbum(txn, now: now);
       return UsageDay(
         localDateKey: day.localDateKey,
         status: UsageStatus.measured,
@@ -230,17 +230,23 @@ class LocalStore implements GoalStore {
     return rows.single['days'] as int;
   }
 
-  Future<Album> _evaluateAlbum(Transaction txn) async {
+  Future<Album> _evaluateAlbum(Transaction txn, {DateTime? now}) async {
     final rows = await txn.rawQuery(
       'SELECT COALESCE(SUM(seconds), 0) AS total FROM usage_days',
     );
-    final existing = (await txn.query('unlocked_pieces'))
-        .map((row) => row['piece_id'] as String)
-        .toSet();
-    final album = Album.evaluate(rows.single['total'] as int, existing);
-    for (final id in album.unlockedPieceIds.difference(existing)) {
+    final stored = <String, DateTime?>{};
+    for (final row in await txn.query('unlocked_pieces')) {
+      final at = row['unlocked_at'] as int?;
+      stored[row['piece_id'] as String] = at == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(at, isUtc: true);
+    }
+    final album = Album.evaluate(rows.single['total'] as int, stored);
+    // Only an upsert carries a clock, so a plain read leaves new pieces undated.
+    for (final id in album.unlockedPieceIds.difference(stored.keys.toSet())) {
       await txn.insert('unlocked_pieces', {
         'piece_id': id,
+        'unlocked_at': now?.millisecondsSinceEpoch,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
     return album;
