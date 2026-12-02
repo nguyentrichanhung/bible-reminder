@@ -820,6 +820,24 @@ void main() {
     expect(controller.hasMore, isFalse);
   });
 
+  test('a refresh during a page leaves paging open', () async {
+    api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+    final controller = await started();
+    final stale = api.holdNext('feed');
+
+    final more = controller.loadMore();
+    await pumpEventQueue();
+    await controller.refresh();
+    stale.complete();
+    await more;
+
+    // The refreshed feed pages again; the dropped page took no latch with it.
+    expect(controller.loadingMore, isFalse);
+    await controller.loadMore();
+    expect(api.count('feed'), 4);
+    expect(controller.posts, hasLength(40));
+  });
+
   test(
     'a page from the previous feed does not free the new feed latch',
     () async {

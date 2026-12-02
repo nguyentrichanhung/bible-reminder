@@ -178,7 +178,7 @@ class CommunityController extends ChangeNotifier {
     // A stream error is a failed refresh, not a sign-out: the session stands
     // and a real sign-out arrives as a null event (R25).
     _session ??= _auth!.userIdChanges.listen(_onUserId, onError: (Object _) {});
-    final feed = ++_feed;
+    final feed = _newFeed();
     final account = _account;
     final FeedPage page;
     try {
@@ -242,7 +242,7 @@ class CommunityController extends ChangeNotifier {
   Future<void> refresh() async {
     final api = _api;
     if (api == null) return;
-    final feed = ++_feed;
+    final feed = _newFeed();
     final account = _account;
     final FeedPage page;
     try {
@@ -867,13 +867,19 @@ class CommunityController extends ChangeNotifier {
 
   /// Drops the rows, the cursor and any page still on its way.
   void _dropFeed() {
-    _feed++;
+    _newFeed();
     _posts.clear();
     _hidden.clear();
     _pendingRemoval.clear();
     _cursor = null;
     _hasMore = false;
+  }
+
+  /// Takes over the feed. A page still out for the old feed can no longer free
+  /// the paging latch, so the latch is freed here.
+  int _newFeed() {
     _loadingMore = false;
+    return ++_feed;
   }
 
   /// The session-loss path for a `signedOut` failure: it only acts while the
