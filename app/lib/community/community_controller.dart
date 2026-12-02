@@ -177,7 +177,9 @@ class CommunityController extends ChangeNotifier {
       if (!_disposed) {
         // Whatever the sign-in did, settle the session auth actually holds.
         final current = _auth!.userId;
-        if (current != published) await _onUserId(current);
+        if (published == null || current != published) {
+          await _onUserId(current);
+        }
       }
     }
     return published != null && published == _auth!.userId;

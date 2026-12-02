@@ -924,6 +924,25 @@ void main() {
     },
   );
 
+  test('a cancelled sign-in clears a session auth silently dropped', () async {
+    api.feedPosts = [post('p1')];
+    api.profile = reader(id: 'a', name: 'Ann');
+    auth.userId = 'a';
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+    auth.signedIn = false;
+
+    final hold = auth.holdSignIn = Completer<void>();
+    final signingIn = controller.signIn(SignInProvider.google);
+    await pumpEventQueue();
+    auth.userId = null; // no null event is delivered
+    hold.complete();
+
+    expect(await signingIn, isFalse);
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+  });
+
   test('a sign-in that throws still shows the account auth moved to', () async {
     api.feedPosts = [post('p1')];
     final controller = await started();
