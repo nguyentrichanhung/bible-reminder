@@ -189,6 +189,10 @@ class FakeCommunityApi implements CommunityApi {
   @override
   Future<void> adminDeletePost(String postId) async {
     await _begin('adminDeletePost', {'postId': postId});
+    adminFeed = [
+      for (final post in adminFeed)
+        if (post.id != postId) post,
+    ];
   }
 
   @override

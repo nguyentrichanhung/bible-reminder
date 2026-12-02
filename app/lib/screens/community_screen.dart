@@ -187,7 +187,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 children: [
                   Text(post.authorName, style: _strong),
                   Text(
-                    '${_kindLabel(kind)} · '
+                    '${kindLabel(kind)} · '
                     '${relativeTime(post.createdAt, DateTime.now())}',
                     style: TypeStyles.meta,
                   ),
@@ -383,9 +383,3 @@ class _CommunityScreenState extends State<CommunityScreen> {
     return false;
   }
 }
-
-String _kindLabel(MilestoneKind kind) => switch (kind) {
-  MilestoneKind.painting => S.kindPainting,
-  MilestoneKind.set => S.kindSet,
-  MilestoneKind.goalDays || MilestoneKind.hours => S.kindMilestone,
-};

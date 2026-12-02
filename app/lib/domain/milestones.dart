@@ -71,3 +71,10 @@ String milestoneLabel(String code) {
     MilestoneKind.hours => S.hours(int.parse(value)),
   };
 }
+
+/// The line a post shows under its milestone: `completed a painting`.
+String kindLabel(MilestoneKind kind) => switch (kind) {
+  MilestoneKind.painting => S.kindPainting,
+  MilestoneKind.set => S.kindSet,
+  MilestoneKind.goalDays || MilestoneKind.hours => S.kindMilestone,
+};

@@ -67,6 +67,12 @@ class CommunityController extends ChangeNotifier {
   /// The unhide in flight for each person, so a second tap waits for the same
   /// call instead of reporting a success that has not happened yet.
   final _unhiding = <String, Future<void>>{};
+
+  /// The admin call in flight for each post, and for each member's rename, so
+  /// a second tap joins the first instead of starting another.
+  final _adminHidden = <String, Future<void>>{};
+  final _adminDeleted = <String, Future<void>>{};
+  final _adminReset = <String, Future<String>>{};
   bool _savingProfile = false;
   bool _deletingAccount = false;
   bool _signingIn = false;
@@ -426,6 +432,82 @@ class CommunityController extends ChangeNotifier {
       rethrow;
     } finally {
       _deletingAccount = false;
+    }
+  }
+
+  /// One page of the admin list. Straight through: the screen owns the paging
+  /// and its rows.
+  Future<List<AdminPost>> adminPosts({
+    required AdminSort sort,
+    int offset = 0,
+  }) {
+    final api = _api;
+    if (api == null) return Future.value(const <AdminPost>[]);
+    return _adminCall(() => api.adminPosts(sort: sort, offset: offset));
+  }
+
+  Future<void> adminSetHidden(String postId, bool hidden) {
+    final api = _api;
+    if (api == null) return Future.value();
+    return _joined(
+      _adminHidden,
+      postId,
+      () => api.adminSetHidden(postId, hidden),
+    );
+  }
+
+  Future<void> adminDeletePost(String postId) {
+    final api = _api;
+    if (api == null) return Future.value();
+    return _joined(_adminDeleted, postId, () => api.adminDeletePost(postId));
+  }
+
+  /// Resets a member's name, locking it when [lock] is set, and returns the
+  /// new name.
+  Future<String> adminResetName(String userId, {required bool lock}) {
+    final api = _api;
+    if (api == null) {
+      return Future.error(
+        const CommunityException(CommunityFailure.unavailable),
+      );
+    }
+    return _joined(
+      _adminReset,
+      userId,
+      () => api.adminResetName(userId, lock: lock),
+    );
+  }
+
+  /// Joins the admin call in flight for [key] and hands back its result, so a
+  /// second tap follows one call.
+  Future<T> _joined<T>(
+    Map<String, Future<T>> inFlight,
+    String key,
+    Future<T> Function() call,
+  ) {
+    final pending = inFlight[key];
+    if (pending != null) return pending;
+    final future = _adminCall(call);
+    inFlight[key] = future;
+    unawaited(
+      future
+          .whenComplete(() {
+            if (identical(inFlight[key], future)) inFlight.remove(key);
+          })
+          .then((_) {}, onError: (Object _) {}),
+    );
+    return future;
+  }
+
+  /// Runs an admin call and reports a revoked session like every other action.
+  Future<T> _adminCall<T>(Future<T> Function() call) async {
+    final account = _account;
+    try {
+      return await call();
+    } on CommunityException catch (error) {
+      if (_disposed) rethrow;
+      await _lostSession(account, error);
+      rethrow;
     }
   }
 

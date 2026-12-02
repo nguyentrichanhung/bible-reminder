@@ -8,6 +8,7 @@ import '../domain/goal.dart';
 import '../domain/usage.dart';
 import '../ui/editorial_theme.dart';
 import '../ui/strings.dart';
+import 'admin_posts_screen.dart';
 import 'hidden_people_screen.dart';
 import 'profile_screen.dart';
 import 'start_screen.dart';
@@ -254,7 +255,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   rows: [
                     _Row(
                       label: S.allPosts,
-                      onTap: () => _open(const _AdminPostsPlaceholder()),
+                      onTap: () =>
+                          _open(AdminPostsScreen(community: _community)),
                       last: true,
                     ),
                   ],
@@ -269,15 +271,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
-}
-
-/// Task 11: AdminPostsScreen
-class _AdminPostsPlaceholder extends StatelessWidget {
-  const _AdminPostsPlaceholder();
-
-  @override
-  Widget build(BuildContext context) =>
-      Scaffold(backgroundColor: Palette.canvas, appBar: AppBar());
 }
 
 /// A mono header over one white tile of rows.

@@ -5,6 +5,7 @@ import '../domain/usage.dart';
 import '../ui/editorial_theme.dart';
 import '../ui/format.dart';
 import '../ui/strings.dart';
+import '../ui/widgets/segmented_pill.dart';
 
 const _barArea = 120.0;
 // Room above the bars for the goal label, so it never leaves the chart.
@@ -101,45 +102,11 @@ class _JournalScreenState extends State<JournalScreen> {
     );
   }
 
-  Widget _periods() => Container(
-    padding: const EdgeInsets.all(4),
-    decoration: ShapeDecoration(
-      shape: const StadiumBorder(),
-      color: Palette.ink.withValues(alpha: 0.06),
-    ),
-    child: Row(
-      children: [
-        for (final (index, period) in JournalPeriod.values.indexed)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: period == _period,
-              child: InkWell(
-                onTap: () => setState(() => _period = period),
-                customBorder: const StadiumBorder(),
-                child: Container(
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: ShapeDecoration(
-                    shape: const StadiumBorder(),
-                    color: period == _period ? Palette.ink : Colors.transparent,
-                  ),
-                  child: Text(
-                    S.periods[index],
-                    style:
-                        TypeStyles.weighted(
-                          TypeStyles.label,
-                          period == _period ? FontWeight.w500 : FontWeight.w400,
-                        ).copyWith(
-                          color: period == _period ? Palette.tile : Palette.ink,
-                        ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
+  Widget _periods() => SegmentedPill(
+    labels: S.periods,
+    selected: _period.index,
+    onSelected: (index) =>
+        setState(() => _period = JournalPeriod.values[index]),
   );
 
   String _caption(List<JournalBucket> buckets, DateTime today, int reached) =>

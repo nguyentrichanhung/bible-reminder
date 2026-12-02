@@ -122,6 +122,21 @@ class AdminPost {
   final bool hiddenByAdmin;
   final bool authorNameLocked;
   final int hiddenBy;
+
+  AdminPost copyWith({
+    String? authorName,
+    bool? hiddenByAdmin,
+    bool? authorNameLocked,
+  }) => AdminPost(
+    id: id,
+    authorId: authorId,
+    authorName: authorName ?? this.authorName,
+    code: code,
+    createdAt: createdAt,
+    hiddenByAdmin: hiddenByAdmin ?? this.hiddenByAdmin,
+    hiddenBy: hiddenBy,
+    authorNameLocked: authorNameLocked ?? this.authorNameLocked,
+  );
 }
 
 abstract interface class CommunityApi {
