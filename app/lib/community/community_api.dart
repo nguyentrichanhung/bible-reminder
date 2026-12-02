@@ -90,6 +90,24 @@ class FeedCursor {
   final String id;
 }
 
+/// One page of the feed: the rows this build can show, plus the server's own
+/// count and last row, so paging follows the server page (R32).
+class FeedPage {
+  const FeedPage({
+    required this.posts,
+    required this.rawCount,
+    required this.cursor,
+  });
+
+  final List<FeedPost> posts;
+
+  /// The rows the server returned, including codes this build drops.
+  final int rawCount;
+
+  /// Where the next page starts: the last raw row's cursor.
+  final FeedCursor? cursor;
+}
+
 class HiddenPerson {
   const HiddenPerson({
     required this.id,
@@ -140,7 +158,7 @@ class AdminPost {
 }
 
 abstract interface class CommunityApi {
-  Future<List<FeedPost>> feed({FeedCursor? before, int limit = 20});
+  Future<FeedPage> feed({FeedCursor? before, int limit = 20});
   Future<Profile?> myProfile();
   Future<Profile> setProfile({required String name, required int avatar});
   Future<Set<String>> myPostCodes();

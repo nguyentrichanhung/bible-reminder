@@ -38,6 +38,10 @@ class FakeCommunityApi implements CommunityApi {
   /// Thrown as-is, for errors the API itself does not wrap.
   final errors = <String, Object>{};
 
+  /// Answers the next [feed] call with this page, the way a server page of
+  /// rows this build cannot show reaches the controller (R32).
+  FeedPage? pageOverride;
+
   final _holds = <String, List<Completer<void>>>{};
   final _nextErrors = <String, List<Object>>{};
 
@@ -75,12 +79,25 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<List<FeedPost>> feed({FeedCursor? before, int limit = 20}) async {
+  Future<FeedPage> feed({FeedCursor? before, int limit = 20}) async {
     await _begin('feed', {'before': before, 'limit': limit});
+    final override = pageOverride;
+    if (override != null) {
+      pageOverride = null;
+      return override;
+    }
     final at = before == null
         ? -1
         : feedPosts.indexWhere((post) => post.id == before.id);
-    return feedPosts.skip(at + 1).take(limit).toList();
+    final rows = feedPosts.skip(at + 1).take(limit).toList();
+    final last = rows.isEmpty ? null : rows.last;
+    return FeedPage(
+      posts: rows,
+      rawCount: rows.length,
+      cursor: last == null
+          ? null
+          : FeedCursor(createdAt: last.createdAt, id: last.id),
+    );
   }
 
   @override

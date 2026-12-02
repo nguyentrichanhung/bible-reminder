@@ -207,6 +207,32 @@ void main() {
     }
   });
 
+  testWidgets('a page of codes this build cannot show is not the empty state', (
+    tester,
+  ) async {
+    api.feedPosts = [for (var i = 1; i <= 25; i++) post('p$i')];
+    api.pageOverride = FeedPage(
+      posts: const [],
+      rawCount: 20,
+      cursor: FeedCursor(createdAt: DateTime.utc(2026, 12, 2, 12), id: 'p20'),
+    );
+
+    await controller.start();
+    // Hold the refill so the empty first page is on screen while more exists.
+    final hold = api.holdNext('feed');
+    await show(tester);
+    expect(find.text(S.noPosts), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    // The feed refills by itself, and the second page has rows to show.
+    hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.noPosts), findsNothing);
+    expect(find.byType(MilestoneCard), findsWidgets);
+    expect(api.count('feed'), 2);
+  });
+
   testWidgets('my reaction is a black pill and tapping it again removes it', (
     tester,
   ) async {

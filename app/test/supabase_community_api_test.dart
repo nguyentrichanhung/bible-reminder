@@ -142,9 +142,13 @@ void main() {
       ],
     );
 
-    final posts = await api.feed();
+    final page = await api.feed();
+    final posts = page.posts;
 
     expect(posts.map((post) => post.code), ['painting:seed', 'hours:10']);
+    // The page follows the server rows, including the code it dropped (R32).
+    expect(page.rawCount, 3);
+    expect(page.cursor?.id, 'post-3');
     final first = posts.first;
     expect(first.id, 'post-1');
     expect(first.authorId, 'user-1');
@@ -164,6 +168,28 @@ void main() {
     expect(last.mine, isNull);
     expect(last.isMine, isFalse);
   });
+
+  test(
+    'a page with only unknown codes still reports the server page',
+    () async {
+      final api = SupabaseCommunityApi(
+        (fn, params) async => <Map<String, dynamic>>[
+          for (var i = 0; i < 20; i++)
+            _row(
+              id: 'post-$i',
+              code: 'badge:moon',
+              createdAt: '2026-12-01T10:00:${i.toString().padLeft(2, '0')}Z',
+            ),
+        ],
+      );
+
+      final page = await api.feed();
+
+      expect(page.posts, isEmpty);
+      expect(page.rawCount, 20);
+      expect(page.cursor?.id, 'post-19');
+    },
+  );
 
   test('feed sends the keyset cursor', () async {
     Map<String, dynamic>? sent;

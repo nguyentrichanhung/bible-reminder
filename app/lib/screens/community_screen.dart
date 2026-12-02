@@ -133,7 +133,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
             padding: const EdgeInsets.only(top: 16),
             child: _postTile(post, kind),
           ),
-        if (shown.isEmpty && loaded)
+        // An empty page is not the end of the feed: the next one may still
+        // hold rows this build can show (R32).
+        if (shown.isEmpty && loaded && !_controller.hasMore)
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: Text(S.noPosts, style: _muted),

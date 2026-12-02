@@ -858,6 +858,32 @@ void main() {
     expect(controller.posts, hasLength(40));
   });
 
+  test(
+    'a page this build cannot show still pages on the server cursor',
+    () async {
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+      final controller = await started();
+      expect(controller.posts, hasLength(20));
+
+      // A full page of codes this build drops: the server page, not the visible
+      // rows, decides that more is coming and where it starts (R32).
+      final next = FeedCursor(
+        createdAt: DateTime.utc(2026, 12, 2, 12),
+        id: 'p30',
+      );
+      api.pageOverride = FeedPage(posts: const [], rawCount: 20, cursor: next);
+      await controller.loadMore();
+
+      expect(controller.posts, hasLength(20));
+      expect(controller.hasMore, isTrue);
+
+      await controller.loadMore();
+
+      expect(api.callsOf('feed').last.args['before'], next);
+      expect(controller.posts, hasLength(35));
+    },
+  );
+
   test('paging keeps its cursor when a hide empties the feed', () async {
     api.feedPosts = [for (var i = 1; i <= 25; i++) post('p$i', author: 'u2')];
     final controller = await started();

@@ -52,15 +52,16 @@ class SupabaseCommunityApi implements CommunityApi {
   final Rpc _rpc;
 
   @override
-  Future<List<FeedPost>> feed({FeedCursor? before, int limit = 20}) async {
+  Future<FeedPage> feed({FeedCursor? before, int limit = 20}) async {
     final data = await _call('feed', {
       'p_before_created': before?.createdAt.toIso8601String(),
       'p_before_id': before?.id,
       'p_limit': limit,
     });
     return _decode(() {
+      final rows = (data as List).cast<Map<String, dynamic>>();
       final posts = <FeedPost>[];
-      for (final row in (data as List).cast<Map<String, dynamic>>()) {
+      for (final row in rows) {
         // A newer app may post a code this build cannot describe; drop it.
         try {
           kindOf(row['code'] as String);
@@ -69,7 +70,18 @@ class SupabaseCommunityApi implements CommunityApi {
         }
         posts.add(_postOf(row));
       }
-      return posts;
+      // Paging follows the server page, not the rows left after dropping.
+      final last = rows.isEmpty ? null : rows.last;
+      return FeedPage(
+        posts: posts,
+        rawCount: rows.length,
+        cursor: last == null
+            ? null
+            : FeedCursor(
+                createdAt: DateTime.parse(last['created_at'] as String),
+                id: last['id'] as String,
+              ),
+      );
     });
   }
 

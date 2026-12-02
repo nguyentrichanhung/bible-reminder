@@ -171,7 +171,7 @@ class CommunityController extends ChangeNotifier {
     _notify();
     final feed = ++_feed;
     final account = _account;
-    final List<FeedPost> page;
+    final FeedPage page;
     try {
       page = await api.feed(limit: _pageSize);
     } catch (error) {
@@ -235,7 +235,7 @@ class CommunityController extends ChangeNotifier {
     if (api == null) return;
     final feed = ++_feed;
     final account = _account;
-    final List<FeedPost> page;
+    final FeedPage page;
     try {
       page = await api.feed(limit: _pageSize);
     } on CommunityException catch (error) {
@@ -698,8 +698,9 @@ class CommunityController extends ChangeNotifier {
   }
 
   /// Replaces the feed with [page], or appends it, and remembers whether the
-  /// server has more and where the next page starts.
-  void _keep(List<FeedPost> page, {bool add = false}) {
+  /// server has more and where the next page starts. All of that follows the
+  /// server page, so a page this build cannot show still moves it on (R32).
+  void _keep(FeedPage page, {bool add = false}) {
     if (!add) {
       _posts.clear();
       _cursor = null;
@@ -707,12 +708,9 @@ class CommunityController extends ChangeNotifier {
       // removals still on their way stay off it.
       _hidden.clear();
     }
-    _posts.addAll(page);
-    _hasMore = page.length == _pageSize;
-    if (page.isNotEmpty) {
-      final last = page.last;
-      _cursor = FeedCursor(createdAt: last.createdAt, id: last.id);
-    }
+    _posts.addAll(page.posts);
+    _hasMore = page.rawCount == _pageSize;
+    if (page.cursor != null) _cursor = page.cursor;
   }
 
   /// Loads the profile and the codes into locals, then publishes them, the
