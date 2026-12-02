@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform;
+import 'package:flutter/foundation.dart' show TargetPlatform, visibleForTesting;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -29,20 +29,32 @@ abstract interface class CommunityAuth {
 /// The real sign-in: Google on every mobile platform, Apple as well on iOS.
 /// Needs a device, so it is kept thin and covered end to end by hand.
 class SupabaseCommunityAuth implements CommunityAuth {
-  SupabaseCommunityAuth(this._client, this._config, this._platform);
+  SupabaseCommunityAuth(
+    SupabaseClient client,
+    this._config,
+    this._platform, {
+    GoTrueClient? auth,
+  }) : _auth = auth ?? client.auth;
 
-  final SupabaseClient _client;
   final CommunityConfig _config;
   final TargetPlatform _platform;
+  final GoTrueClient _auth;
 
-  bool _googleInitialized = false;
+  /// google_sign_in requires `initialize` to run exactly once per process and
+  /// to finish before any other call, so the attempt is shared by every
+  /// instance rather than tracked per instance.
+  static Future<void>? _googleInitialization;
+
+  /// Test seam: forget the process-wide initialization so a test can start over.
+  @visibleForTesting
+  static void resetGoogleInitialization() => _googleInitialization = null;
 
   @override
-  String? get userId => _client.auth.currentUser?.id;
+  String? get userId => _auth.currentUser?.id;
 
   @override
   Stream<String?> get userIdChanges =>
-      _client.auth.onAuthStateChange.map((state) => state.session?.user.id);
+      _auth.onAuthStateChange.map((state) => state.session?.user.id);
 
   @override
   List<SignInProvider> get providers => _platform == TargetPlatform.iOS
@@ -73,27 +85,23 @@ class SupabaseCommunityAuth implements CommunityAuth {
   }
 
   Future<void> _signInWithGoogle() async {
-    if (!_googleInitialized) {
-      // initialize() must run exactly once per process, before authenticate().
-      await GoogleSignIn.instance.initialize(
-        serverClientId: _config.googleWebClientId,
-        clientId: _platform == TargetPlatform.iOS
-            ? _config.googleIosClientId
-            : null,
-      );
-      _googleInitialized = true;
-    }
+    await _ensureGoogleInitialized();
     final account = await GoogleSignIn.instance.authenticate();
     final idToken = account.authentication.idToken;
     if (idToken == null) {
       throw const CommunityException(CommunityFailure.unavailable);
     }
-    await _client.auth.signInWithIdToken(
+    // Supabase checks the token's at_hash claim against the access token.
+    final authorization = await account.authorizationClient
+        .authorizationForScopes(const []);
+    await _auth.signInWithIdToken(
       provider: OAuthProvider.google,
       idToken: idToken,
+      accessToken: authorization?.accessToken,
     );
   }
 
+  // iOS: unverified — needs a device and the Sign in with Apple capability.
   Future<void> _signInWithApple() async {
     final rawNonce = generateNonce();
     final credential = await SignInWithApple.getAppleIDCredential(
@@ -107,16 +115,49 @@ class SupabaseCommunityAuth implements CommunityAuth {
     if (idToken == null) {
       throw const CommunityException(CommunityFailure.unavailable);
     }
-    await _client.auth.signInWithIdToken(
+    await _auth.signInWithIdToken(
       provider: OAuthProvider.apple,
       idToken: idToken,
       nonce: rawNonce,
     );
   }
 
+  Future<void> _ensureGoogleInitialized() =>
+      _googleInitialization ??= _initializeGoogle();
+
+  Future<void> _initializeGoogle() async {
+    try {
+      await GoogleSignIn.instance.initialize(
+        serverClientId: _config.googleWebClientId,
+        // iOS: unverified — the iOS client id is required there, Android reads
+        // it from its own configuration.
+        clientId: _platform == TargetPlatform.iOS
+            ? _config.googleIosClientId
+            : null,
+      );
+    } catch (_) {
+      // Let a later attempt try again instead of caching the failure.
+      _googleInitialization = null;
+      rethrow;
+    }
+  }
+
   @override
   Future<void> signOut() async {
-    await _client.auth.signOut();
-    await GoogleSignIn.instance.signOut();
+    // Both sign-outs must be attempted: leaving a Google session behind after
+    // the Supabase one is gone makes the next sign-in pick the wrong account.
+    var failed = false;
+    try {
+      await _auth.signOut();
+    } catch (_) {
+      failed = true;
+    }
+    try {
+      await _ensureGoogleInitialized();
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {
+      failed = true;
+    }
+    if (failed) throw const CommunityException(CommunityFailure.unavailable);
   }
 }

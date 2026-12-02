@@ -19,21 +19,28 @@ import 'ui/editorial_theme.dart';
 import 'ui/strings.dart';
 
 Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   final config = CommunityConfig.fromEnvironment();
-  if (config.isConfigured) {
-    try {
-      await Supabase.initialize(
-        url: config.url,
-        publishableKey: config.anonKey,
-        httpClient: UnavailableOn5xxClient(),
-      );
-    } catch (error) {
-      // Community is optional: a failed start leaves it off, and the rest of
-      // the app runs offline.
-      debugPrint('Community is unavailable: $error');
-    }
-  }
+  if (config.isConfigured) await initCommunity(config);
   await startApp(LocalStore.open);
+}
+
+/// Starts Community. False when this build has no settings or the server could
+/// not be reached, in which case the rest of the app runs offline.
+Future<bool> initCommunity(CommunityConfig config) async {
+  if (!config.isConfigured) return false;
+  try {
+    await Supabase.initialize(
+      url: config.url,
+      publishableKey: config.anonKey,
+      httpClient: UnavailableOn5xxClient(),
+    );
+    return true;
+  } catch (error) {
+    // Community is optional: a failed start leaves it off.
+    debugPrint('Community is unavailable: $error');
+    return false;
+  }
 }
 
 Future<void> startApp(Future<LocalStore> Function() openStore) async {

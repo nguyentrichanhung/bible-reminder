@@ -1,6 +1,7 @@
 /// Build-time Community settings. Pass them with
-/// `--dart-define-from-file=config/community.json`; see
-/// `config/community.example.json`.
+/// `--dart-define-from-file=config/community.test.json` (or
+/// `config/community.prod.json`); copy `config/community.example.json` to
+/// start. Both real names are gitignored.
 class CommunityConfig {
   const CommunityConfig({
     required this.url,
