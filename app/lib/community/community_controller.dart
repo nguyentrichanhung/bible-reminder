@@ -103,7 +103,9 @@ class CommunityController extends ChangeNotifier {
   Future<void> _start() async {
     final api = _api;
     if (api == null) return;
-    _session ??= _auth!.userIdChanges.listen(_onUserId);
+    // A stream error is a failed refresh, not a sign-out: the session stands
+    // and a real sign-out arrives as a null event (R25).
+    _session ??= _auth!.userIdChanges.listen(_onUserId, onError: (Object _) {});
     _state = CommunityState.loading;
     _notify();
     final feed = ++_feed;

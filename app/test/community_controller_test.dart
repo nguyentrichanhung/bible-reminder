@@ -389,6 +389,21 @@ void main() {
     },
   );
 
+  test('an auth stream error neither throws nor ends the session', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+
+    auth.emitError(StateError('refresh failed'));
+    await pumpEventQueue();
+
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Grace');
+    expect(auth.signOuts, 0);
+  });
+
   test('a session change loads the profile, and losing it clears it', () async {
     api.feedPosts = [post('p1')];
     final controller = await started();

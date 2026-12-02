@@ -281,4 +281,8 @@ class FakeCommunityAuth implements CommunityAuth {
   /// Pushes a session event without touching [userId], the way a stale event
   /// reaches the controller after a newer session exists.
   void emitUserIdChange(String? id) => _changes.add(id);
+
+  /// Pushes an error through the auth stream, the way a retryable token
+  /// refresh failure reaches the subscriber.
+  void emitError(Object error) => _changes.addError(error);
 }
