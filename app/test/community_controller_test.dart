@@ -838,6 +838,63 @@ void main() {
     expect(controller.posts.map((p) => p.id), ['p2']);
   });
 
+  test(
+    "a hide from the previous account leaves the new account's post alone",
+    () async {
+      api.feedPosts = [post('p1', author: 'u2')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      final holdA = api.holdNext('hidePost');
+
+      // A's hide is on its way while B signs in and sees the same post.
+      final hidingA = controller.hidePost('p1');
+      await pumpEventQueue();
+      api.profile = reader(id: 'other', name: 'Ruth');
+      auth.signedInAs('other');
+      await pumpEventQueue();
+      expect(controller.posts.map((p) => p.id), ['p1']);
+
+      holdA.complete();
+      await hidingA;
+
+      // A's removal is not B's: the post is still B's to see and hide (R27a).
+      expect(controller.posts.map((p) => p.id), ['p1']);
+    },
+  );
+
+  test(
+    "a hide from the previous account does not release the new account's hold",
+    () async {
+      api.feedPosts = [post('p1', author: 'u2')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      final holdA = api.holdNext('hidePost');
+
+      final hidingA = controller.hidePost('p1');
+      await pumpEventQueue();
+      api.profile = reader(id: 'other', name: 'Ruth');
+      auth.signedInAs('other');
+      await pumpEventQueue();
+
+      // B hides the same post, then A's hide lands and B's own one fails.
+      final holdB = api.holdNext('hidePost');
+      final hidingB = controller.hidePost('p1');
+      await pumpEventQueue();
+      holdA.complete();
+      await hidingA;
+      api.failures['hidePost'] = const CommunityException(
+        CommunityFailure.unavailable,
+      );
+      holdB.complete();
+      await expectLater(hidingB, throwsA(isA<CommunityException>()));
+
+      // A's late release must not hand B's failing hide a row nobody hid.
+      expect(controller.posts.map((p) => p.id), ['p1']);
+    },
+  );
+
   test('a failed react restores its post and leaves a hide in place', () async {
     api.feedPosts = [post('p1', amen: 2), post('p2')];
     final controller = await started();

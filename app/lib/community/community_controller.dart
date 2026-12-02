@@ -386,15 +386,16 @@ class CommunityController extends ChangeNotifier {
     if (api == null || _savingProfile) return;
     _savingProfile = true;
     final account = _account;
+    final user = _auth!.userId;
     try {
       final profile = await api.setProfile(name: name, avatar: avatar);
-      if (_gone(account: account)) return;
+      if (_gone(account: account, user: user)) return;
       _profile = profile;
       _state = CommunityState.member;
       _notify();
     } on CommunityException catch (error) {
       if (_disposed) return;
-      await _lostSession(account, error);
+      await _lostSession(account, error, user: user);
       rethrow;
     } finally {
       _savingProfile = false;
@@ -415,13 +416,14 @@ class CommunityController extends ChangeNotifier {
       );
       _notify();
       final account = _account;
+      final user = _auth!.userId;
       try {
         await api.react(postId, next);
       } on CommunityException catch (error) {
         if (_disposed) return;
         // Only the account that started the reaction puts its post back (R27).
-        final lost = await _lostSession(account, error);
-        if (!lost && !_gone(account: account)) {
+        final lost = await _lostSession(account, error, user: user);
+        if (!lost && !_gone(account: account, user: user)) {
           _restoreReaction(post);
           _notify();
         }
@@ -491,9 +493,10 @@ class CommunityController extends ChangeNotifier {
     final index = _posts.indexWhere((post) => post.id == postId);
     final code = index < 0 ? null : _posts[index].code;
     final account = _account;
+    final user = _auth?.userId;
     await _remove((post) => post.id == postId, () => _api!.deletePost(postId));
     // The server frees the code, so the milestone can be shared again (R31).
-    if (code == null || account != _account || _disposed) return;
+    if (code == null || _gone(account: account, user: user)) return;
     _postedCodes.remove(code);
     _notify();
   }
@@ -502,20 +505,21 @@ class CommunityController extends ChangeNotifier {
     final api = _api;
     if (api == null || !_sharing.add(code)) return;
     final account = _account;
+    final user = _auth!.userId;
     try {
       await api.createPost(code);
-      if (_gone(account: account)) return;
+      if (_gone(account: account, user: user)) return;
       _postedCodes.add(code);
       _notify();
     } on CommunityException catch (error) {
       if (_disposed) return;
       if (error.failure == CommunityFailure.alreadyPosted) {
-        if (_gone(account: account)) return;
+        if (_gone(account: account, user: user)) return;
         _postedCodes.add(code);
         _notify();
         return;
       }
-      await _lostSession(account, error);
+      await _lostSession(account, error, user: user);
       rethrow;
     } finally {
       _sharing.remove(code);
@@ -538,16 +542,17 @@ class CommunityController extends ChangeNotifier {
     if (api == null || _deletingAccount) return;
     _deletingAccount = true;
     final account = _account;
+    final user = _auth!.userId;
     try {
       await api.deleteAccount();
-      if (_gone(account: account)) return;
+      if (_gone(account: account, user: user)) return;
       _clearSession();
       _notify();
       await _signOutQuietly();
       await _reloadFeed();
     } on CommunityException catch (error) {
       if (_disposed) return;
-      await _lostSession(account, error);
+      await _lostSession(account, error, user: user);
       rethrow;
     } finally {
       _deletingAccount = false;
@@ -666,6 +671,7 @@ class CommunityController extends ChangeNotifier {
   ) async {
     if (_api == null) return;
     final account = _account;
+    final user = _auth!.userId;
     final ids = [
       for (final post in _posts)
         if (matches(post)) post.id,
@@ -676,15 +682,19 @@ class CommunityController extends ChangeNotifier {
     _notify();
     try {
       await call();
-      _hidden.addAll(ids);
     } on CommunityException catch (error) {
       if (_disposed) return;
-      final lost = await _lostSession(account, error);
-      _release(ids);
-      // Only the account that started the removal puts its rows back (R27).
-      if (!lost && !_gone(account: account)) _notify();
+      final lost = await _lostSession(account, error, user: user);
+      // Only the account that started the removal releases its hold or puts
+      // its rows back (R27).
+      if (!_gone(account: account, user: user)) {
+        _release(ids);
+        if (!lost) _notify();
+      }
       rethrow;
     }
+    if (_gone(account: account, user: user)) return;
+    _hidden.addAll(ids);
     _release(ids);
   }
 
@@ -852,9 +862,13 @@ class CommunityController extends ChangeNotifier {
   /// call still belongs to the current account, then starts the shared
   /// sign-out. Returns true when the error was a loss (stale ones included, so
   /// the caller stops without changing anything).
-  Future<bool> _lostSession(int account, CommunityException error) async {
+  Future<bool> _lostSession(
+    int account,
+    CommunityException error, {
+    String? user,
+  }) async {
     if (error.failure != CommunityFailure.signedOut) return false;
-    if (_gone(account: account)) return true;
+    if (_gone(account: account, user: user)) return true;
     _clearSession();
     _notify();
     await _signOutQuietly();
@@ -917,11 +931,12 @@ class CommunityController extends ChangeNotifier {
     await _reloadFeed();
   }
 
-  /// True when a resumed await must do nothing: the controller is disposed or
-  /// the session or feed it belongs to has moved on.
-  bool _gone({int? account, int? feed}) =>
+  /// True when a resumed await must do nothing: the controller is disposed, or
+  /// the session, the signed-in person or the feed it belongs to has moved on.
+  bool _gone({int? account, int? feed, String? user}) =>
       _disposed ||
       (account != null && account != _account) ||
+      (user != null && user != _auth?.userId) ||
       (feed != null && feed != _feed);
 
   void _notify() {
