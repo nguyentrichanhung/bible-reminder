@@ -366,6 +366,29 @@ void main() {
     expect(api.count('adminPosts'), 1);
   });
 
+  testWidgets('a page that fails while the screen closes reports nothing', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    final page = api.holdNext('adminPosts');
+    final controller = await show(tester, settle: false);
+    await controller.start();
+
+    auth.signedInAs('b');
+    await tester.pump();
+    // The screen is on its way out when the old page fails.
+    api.failNext(
+      'adminPosts',
+      const CommunityException(CommunityFailure.unavailable),
+    );
+    page.complete();
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AdminPostsScreen), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('a revoked page still closes after a sort switch', (
     tester,
   ) async {

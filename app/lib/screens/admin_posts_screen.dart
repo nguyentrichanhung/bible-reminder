@@ -105,7 +105,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen>
       try {
         page = await widget.community.adminPosts(sort: _sort);
       } on CommunityException catch (error) {
-        if (!mounted) return;
+        if (!mounted || !stillOwner) return;
         // A revoked session closes the screen even when the page that reports
         // it is already obsolete (R22).
         if (_left(error)) return;
@@ -146,7 +146,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen>
           offset: _fetched - _deleted,
         );
       } on CommunityException catch (error) {
-        if (!mounted) return;
+        if (!mounted || !stillOwner) return;
         // A revoked session closes the screen even when the page that reports
         // it is already obsolete (R22).
         if (_left(error)) return;
@@ -259,15 +259,15 @@ class _AdminPostsScreenState extends State<AdminPostsScreen>
         await action();
       });
     } on CommunityException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !stillOwner) return;
       if (!_left(error)) _report(S.cantReach);
       return;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || !stillOwner) return;
       _report(S.cantReach);
       return;
     } finally {
-      if (mounted) {
+      if (mounted && stillOwner) {
         setState(() => _busy.remove(id));
         // A page the action made room for still fills the screen.
         _checkAfterFrame();
@@ -296,7 +296,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen>
   }
 
   void _report(String message) {
-    if (!mounted) return;
+    if (!mounted || !stillOwner) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }

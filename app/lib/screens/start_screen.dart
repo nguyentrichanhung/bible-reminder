@@ -128,9 +128,8 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
   /// A failed write keeps the step as it is so the button can be tapped again.
   void _reportCantSave() {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text(S.cantSave)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text(S.cantSave)));
   }
 
   Future<void> _openUsageAccess() async {
@@ -146,9 +145,8 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
 
   void _reportCantOpenSettings() {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text(S.cantOpenSettings)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text(S.cantOpenSettings)));
   }
 
   Future<void> _pickReminderTime() async {
@@ -182,9 +180,8 @@ class _StartScreenState extends State<StartScreen> with WidgetsBindingObserver {
 
   void _reportNotificationsOff() {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text(S.notificationsOff)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text(S.notificationsOff)));
   }
 
   @override
@@ -654,9 +651,7 @@ class _ReaderTile extends StatelessWidget {
             children: [
               _AppIcon(app: app),
               const SizedBox(width: 12),
-              Expanded(
-                child: Text(app.label, style: TypeStyles.body),
-              ),
+              Expanded(child: Text(app.label, style: TypeStyles.body)),
               Container(
                 width: 18,
                 height: 18,

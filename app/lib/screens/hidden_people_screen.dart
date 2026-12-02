@@ -50,7 +50,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen>
       if (!mounted || !stillOwner) return;
       setState(() => _people = people);
     } on CommunityException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !stillOwner) return;
       if (error.failure == CommunityFailure.signedOut) {
         // The session is gone, so Settings no longer shows its Community
         // section; going back is more honest than a reachability line.
@@ -59,12 +59,12 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen>
       }
       setState(() => _failed = true);
     } catch (_) {
-      if (mounted) setState(() => _failed = true);
+      if (mounted && stillOwner) setState(() => _failed = true);
     }
   }
 
   void _report(String message) {
-    if (!mounted) return;
+    if (!mounted || !stillOwner) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
@@ -77,7 +77,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen>
     try {
       await widget.community.unhidePerson(person.id);
     } on CommunityException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !stillOwner) return;
       if (error.failure == CommunityFailure.signedOut) {
         leave();
       } else {
@@ -88,7 +88,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen>
       _report(S.cantReach);
       return;
     } finally {
-      if (mounted) setState(() => _unhiding.remove(person.id));
+      if (mounted && stillOwner) setState(() => _unhiding.remove(person.id));
     }
     if (!mounted || !stillOwner) return;
     setState(() {

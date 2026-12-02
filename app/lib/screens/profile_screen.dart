@@ -63,7 +63,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Future<bool> _reloadLockedName() async {
     final reloaded = await widget.controller.reloadProfile();
     final stored = reloaded ? widget.controller.profile?.name : null;
-    if (!mounted) return false;
+    if (!mounted || !stillOwner) return false;
     setState(() {
       _locked = true;
       _needsReload = stored == null;
@@ -81,7 +81,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     });
     if (_needsReload) {
       final reloaded = await _reloadLockedName();
-      if (!mounted) return;
+      if (!mounted || !stillOwner) return;
       if (!reloaded) {
         setState(() => _saving = false);
         return;
@@ -101,7 +101,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       }
       Navigator.of(context).pop(true);
     } on CommunityException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !stillOwner) return;
       if (error.failure == CommunityFailure.signedOut) {
         // The session is gone, so Settings no longer shows its Community
         // section; going back is more honest than a reachability line.
@@ -112,7 +112,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         // An admin lock also resets the server name, so the cached one may be
         // stale and a picture-only save has to send the server's current name.
         await _reloadLockedName();
-        if (mounted) setState(() => _saving = false);
+        if (mounted && stillOwner) setState(() => _saving = false);
         return;
       }
       final inline = switch (error.failure) {
@@ -130,6 +130,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _report(String message) {
+    // A screen closing with its account reports nothing on the page below.
+    if (!mounted || !stillOwner) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
