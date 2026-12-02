@@ -21,15 +21,31 @@ void main() {
     auth = FakeCommunityAuth();
   });
 
+  /// Pushes the screen from a host page, the way Settings opens it, so a
+  /// revoked session can be seen going back.
   Future<CommunityController> show(WidgetTester tester) async {
     final controller = CommunityController(api: api, auth: auth);
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: editorialTheme,
-        home: HiddenPeopleScreen(community: controller),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => HiddenPeopleScreen(community: controller),
+                  ),
+                ),
+                child: const Text('open hidden people'),
+              ),
+            ),
+          ),
+        ),
       ),
     );
+    await tester.tap(find.text('open hidden people'));
     await tester.pumpAndSettle();
     return controller;
   }
@@ -65,13 +81,96 @@ void main() {
 
     await tester.tap(find.text(S.unhide));
     await tester.pump();
-    await tester.tap(find.text(S.unhide));
+
+    // The pill disables itself while its call runs.
+    expect(tester.widget<SharePill>(find.byType(SharePill)).onTap, isNull);
+    await tester.tap(find.text(S.unhide), warnIfMissed: false);
     await tester.pump();
 
     expect(api.count('unhidePerson'), 1);
     hold.complete();
     await tester.pumpAndSettle();
     expect(find.text('Grace'), findsNothing);
+  });
+
+  testWidgets('a repeated Unhide does not remove a row that fails', (
+    tester,
+  ) async {
+    api.hidden = [person('u1', 'Grace', 2)];
+    final hold = api.holdNext('unhidePerson');
+    api.failNext(
+      'unhidePerson',
+      const CommunityException(CommunityFailure.unavailable),
+    );
+    await show(tester);
+
+    await tester.tap(find.text(S.unhide));
+    await tester.pump();
+    await tester.tap(find.text(S.unhide), warnIfMissed: false);
+    await tester.pump();
+    expect(api.count('unhidePerson'), 1);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Grace'), findsOneWidget);
+    expect(find.text(S.cantReach), findsOneWidget);
+  });
+
+  testWidgets('a revoked session on the list clears the account', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    api.failures['hiddenPeople'] = const CommunityException(
+      CommunityFailure.signedOut,
+    );
+    final controller = await show(tester);
+
+    expect(find.byType(HiddenPeopleScreen), findsNothing);
+    expect(find.text(S.cantReach), findsNothing);
+    expect(controller.state, CommunityState.signedOut);
+    expect(auth.signOuts, 1);
+  });
+
+  testWidgets('a revoked session on Unhide clears the account', (tester) async {
+    api.hidden = [person('u1', 'Grace', 2)];
+    auth.userId = 'me';
+    api.failures['unhidePerson'] = const CommunityException(
+      CommunityFailure.signedOut,
+    );
+    final controller = await show(tester);
+
+    await tester.tap(find.text(S.unhide));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(HiddenPeopleScreen), findsNothing);
+    expect(find.text(S.cantReach), findsNothing);
+    expect(controller.state, CommunityState.signedOut);
+    expect(auth.signOuts, 1);
+  });
+
+  testWidgets('two revoked Unhides go back only once', (tester) async {
+    api.hidden = [person('u1', 'Grace', 2), person('u2', 'Ada', 4)];
+    auth.userId = 'me';
+    api.failures['unhidePerson'] = const CommunityException(
+      CommunityFailure.signedOut,
+    );
+    final first = api.holdNext('unhidePerson');
+    final second = api.holdNext('unhidePerson');
+    final controller = await show(tester);
+
+    await tester.tap(find.text(S.unhide).first);
+    await tester.pump();
+    await tester.tap(find.text(S.unhide).last);
+    await tester.pump();
+
+    first.complete();
+    second.complete();
+    await tester.pumpAndSettle();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(find.byType(HiddenPeopleScreen), findsNothing);
+    expect(find.text('open hidden people'), findsOneWidget);
   });
 
   testWidgets('a failed Unhide keeps the row', (tester) async {

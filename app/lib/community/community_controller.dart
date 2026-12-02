@@ -62,8 +62,11 @@ class CommunityController extends ChangeNotifier {
 
   StreamSubscription<String?>? _session;
   final _reacting = <String>{};
-  final _unhiding = <String>{};
   final _sharing = <String>{};
+
+  /// The unhide in flight for each person, so a second tap waits for the same
+  /// call instead of reporting a success that has not happened yet.
+  final _unhiding = <String, Future<void>>{};
   bool _savingProfile = false;
   bool _deletingAccount = false;
   bool _signingIn = false;
@@ -327,19 +330,49 @@ class CommunityController extends ChangeNotifier {
   );
 
   /// The people this account hid. Straight through; the screen owns the list.
-  Future<List<HiddenPerson>> hiddenPeople() async =>
-      await _api?.hiddenPeople() ?? const <HiddenPerson>[];
+  /// A revoked session clears the account like the other actions do.
+  Future<List<HiddenPerson>> hiddenPeople() async {
+    final api = _api;
+    if (api == null) return const <HiddenPerson>[];
+    final account = _account;
+    try {
+      return await api.hiddenPeople();
+    } on CommunityException catch (error) {
+      if (_disposed) rethrow;
+      await _lostSession(account, error);
+      rethrow;
+    }
+  }
 
   /// Unhides one person and then reloads the feed so their posts return. A
-  /// second call for the same person does nothing.
-  Future<void> unhidePerson(String userId) async {
+  /// second call for the same person joins the call in flight.
+  Future<void> unhidePerson(String userId) {
     final api = _api;
-    if (api == null || !_unhiding.add(userId)) return;
+    if (api == null) return Future.value();
+    final pending = _unhiding[userId];
+    if (pending != null) return pending;
+    final future = _unhide(api, userId);
+    _unhiding[userId] = future;
+    unawaited(
+      future
+          .whenComplete(() {
+            if (identical(_unhiding[userId], future)) _unhiding.remove(userId);
+          })
+          .catchError((Object _) {}),
+    );
+    return future;
+  }
+
+  Future<void> _unhide(CommunityApi api, String userId) async {
+    final account = _account;
     try {
       await api.unhidePerson(userId);
-    } finally {
-      _unhiding.remove(userId);
+    } on CommunityException catch (error) {
+      if (_disposed) rethrow;
+      await _lostSession(account, error);
+      rethrow;
     }
+    if (_disposed) return;
     await refresh();
   }
 

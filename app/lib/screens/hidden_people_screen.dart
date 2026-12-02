@@ -29,6 +29,9 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
   List<HiddenPerson>? _people;
   bool _failed = false;
 
+  /// The rows whose unhide is in flight, so each pill disables itself.
+  final _unhiding = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -39,22 +42,52 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
     try {
       final people = await widget.community.hiddenPeople();
       if (mounted) setState(() => _people = people);
+    } on CommunityException catch (error) {
+      if (!mounted) return;
+      if (error.failure == CommunityFailure.signedOut) {
+        // The session is gone, so Settings no longer shows its Community
+        // section; going back is more honest than a reachability line.
+        _leaveRevoked();
+        return;
+      }
+      setState(() => _failed = true);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
   }
 
+  void _report(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Goes back once when the session is revoked. A second failing request must
+  /// not pop the page behind this one.
+  void _leaveRevoked() {
+    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
+  }
+
   /// Removes the row only once the server took the unhide; a failure keeps it
   /// so the tap can be tried again.
   Future<void> _unhide(HiddenPerson person) async {
+    if (!_unhiding.add(person.id)) return;
+    setState(() {});
     try {
       await widget.community.unhidePerson(person.id);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text(S.cantReach)));
+    } on CommunityException catch (error) {
+      if (!mounted) return;
+      if (error.failure == CommunityFailure.signedOut) {
+        _leaveRevoked();
+      } else {
+        _report(S.cantReach);
       }
       return;
+    } catch (_) {
+      _report(S.cantReach);
+      return;
+    } finally {
+      if (mounted) setState(() => _unhiding.remove(person.id));
     }
     if (!mounted) return;
     setState(() {
@@ -114,7 +147,10 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
         Avatar(index: person.avatar, size: 32),
         const SizedBox(width: 12),
         Expanded(child: Text(person.name, style: _strong)),
-        SharePill(label: S.unhide, onTap: () => _unhide(person)),
+        SharePill(
+          label: S.unhide,
+          onTap: _unhiding.contains(person.id) ? null : () => _unhide(person),
+        ),
       ],
     ),
   );
