@@ -18,8 +18,7 @@ const _loadMoreDistance = 600.0;
 
 final _muted = TypeStyles.body.copyWith(color: Palette.muted);
 final _strong = TypeStyles.weighted(TypeStyles.body, FontWeight.w500);
-final _pillLabel = TypeStyles.weighted(TypeStyles.body, FontWeight.w500);
-final _minePillLabel = _pillLabel.copyWith(color: Colors.white);
+final _minePillLabel = _strong.copyWith(color: Colors.white);
 final _tile = BoxDecoration(
   color: Palette.tile,
   borderRadius: BorderRadius.circular(8),
@@ -265,7 +264,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Center(
-                  child: Text(text, style: mine ? _minePillLabel : _pillLabel),
+                  child: Text(text, style: mine ? _minePillLabel : _strong),
                 ),
               ),
             ),

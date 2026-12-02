@@ -87,6 +87,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } on CommunityException catch (error) {
       if (!mounted) return;
+      if (error.failure == CommunityFailure.signedOut) {
+        // The session is gone, so Settings no longer shows its Community
+        // section; going back is more honest than a reachability line. The
+        // current-route guard keeps a second failure from popping Settings.
+        if (ModalRoute.of(context)?.isCurrent ?? false) {
+          Navigator.of(context).pop();
+        }
+        return;
+      }
       if (error.failure == CommunityFailure.nameLocked) {
         // An admin lock also resets the server name, so the cached one may be
         // stale and a picture-only save has to send the server's current name.
@@ -109,9 +118,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _report(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _select(int index) => setState(() => _avatar = index);
@@ -151,9 +159,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: [
-                  for (var i = 0; i < Avatar.count; i++) _picture(i),
-                ],
+                children: [for (var i = 0; i < Avatar.count; i++) _picture(i)],
               ),
               const SizedBox(height: 32),
               FilledButton(

@@ -102,8 +102,11 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
       try {
         page = await widget.community.adminPosts(sort: _sort);
       } on CommunityException catch (error) {
-        if (!mounted || generation != _generation) return;
+        if (!mounted) return;
+        // A revoked session closes the screen even when the page that reports
+        // it is already obsolete (R22).
         if (_left(error)) return;
+        if (generation != _generation) return;
         // The line stays on the page; the SnackBar says it too, the way every
         // other failure does.
         setState(() => _failed = true);
@@ -140,9 +143,13 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
           offset: _fetched - _deleted,
         );
       } on CommunityException catch (error) {
-        if (!mounted || generation != _generation) return;
+        if (!mounted) return;
+        // A revoked session closes the screen even when the page that reports
+        // it is already obsolete (R22).
+        if (_left(error)) return;
+        if (generation != _generation) return;
         setState(() => _loadingMore = false);
-        if (!_left(error)) _report(S.cantReach);
+        _report(S.cantReach);
         return;
       } catch (_) {
         if (!mounted || generation != _generation) return;

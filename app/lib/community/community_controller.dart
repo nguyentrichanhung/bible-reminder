@@ -619,15 +619,36 @@ class CommunityController extends ChangeNotifier {
   }
 
   /// Runs an admin call and reports a revoked session like every other action.
+  /// A refused admin role is forgotten with it, so Settings stops offering the
+  /// admin screen for an account that lost it.
   Future<T> _adminCall<T>(Future<T> Function() call) async {
     final account = _account;
     try {
       return await call();
     } on CommunityException catch (error) {
       if (_disposed) rethrow;
+      if (error.failure == CommunityFailure.notAllowed &&
+          !_gone(account: account)) {
+        _forgetAdmin();
+      }
       await _lostSession(account, error);
       rethrow;
     }
+  }
+
+  /// Clears a cached admin role the server has just refused.
+  void _forgetAdmin() {
+    final profile = _profile;
+    if (profile == null || !profile.isAdmin) return;
+    _profile = Profile(
+      id: profile.id,
+      name: profile.name,
+      avatar: profile.avatar,
+      isAdmin: false,
+      nameLocked: profile.nameLocked,
+      nameChangedAt: profile.nameChangedAt,
+    );
+    _notify();
   }
 
   @override

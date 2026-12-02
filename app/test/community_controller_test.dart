@@ -750,6 +750,33 @@ void main() {
     expect(api.count('feed'), 1);
   });
 
+  test('a refused admin call forgets the cached admin role', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = const Profile(
+      id: 'me',
+      name: 'Grace',
+      avatar: 2,
+      isAdmin: true,
+      nameLocked: false,
+      nameChangedAt: null,
+    );
+    final controller = await started();
+    expect(controller.profile?.isAdmin, isTrue);
+
+    api.failures['adminSetHidden'] = const CommunityException(
+      CommunityFailure.notAllowed,
+    );
+    await expectLater(
+      controller.adminSetHidden('p1', true),
+      throwsA(isA<CommunityException>()),
+    );
+
+    // Settings reads this flag to offer All posts.
+    expect(controller.profile?.isAdmin, isFalse);
+    expect(controller.state, CommunityState.member);
+  });
+
   test('deleting my own post frees its code to share again', () async {
     api.feedPosts = [post('p1', author: 'me')];
     auth.userId = 'me';

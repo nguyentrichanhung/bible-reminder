@@ -338,6 +338,43 @@ void main() {
     expect(find.text('open admin posts'), findsOneWidget);
   });
 
+  testWidgets('a revoked page still closes after a sort switch', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(480, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    api.adminFeed = [
+      for (var i = 0; i < 60; i++) adminPost('p$i', name: 'Reader $i'),
+    ];
+    await show(tester);
+
+    // The second page is on its way and will report a revoked admin.
+    final pageHold = api.holdNext('adminPosts');
+    for (var i = 0; i < 20 && api.count('adminPosts') < 2; i++) {
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -1500),
+      );
+      await tester.pump();
+    }
+    expect(api.count('adminPosts'), 2);
+    api.failNext(
+      'adminPosts',
+      const CommunityException(CommunityFailure.notAllowed),
+    );
+
+    // The sort changes, which makes that page obsolete.
+    await scrollToTop(tester);
+    await tester.tap(find.text(S.mostHidden));
+    await pumpFor(tester);
+
+    pageHold.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AdminPostsScreen), findsNothing);
+  });
+
   testWidgets('paging continues from the offset left after a delete', (
     tester,
   ) async {

@@ -248,6 +248,25 @@ void main() {
     expect(find.text(S.cantReach), findsOneWidget);
   });
 
+  testWidgets('a revoked save closes the editor without a message', (
+    tester,
+  ) async {
+    final controller = await member();
+    final result = await openProfile(tester, controller);
+    api.failures['setProfile'] = const CommunityException(
+      CommunityFailure.signedOut,
+    );
+
+    await tester.enterText(find.byType(TextField), 'Ruth');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProfileScreen), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(result.value, isNull);
+  });
+
   testWidgets('a double tap saves once', (tester) async {
     final controller = await member();
     await openProfile(tester, controller);
@@ -349,11 +368,7 @@ void main() {
     }
     expect(
       tester.getSemantics(find.bySemanticsLabel(S.avatarLabel(2))),
-      isSemantics(
-        label: S.avatarLabel(2),
-        isButton: true,
-        isSelected: true,
-      ),
+      isSemantics(label: S.avatarLabel(2), isButton: true, isSelected: true),
     );
     expect(
       tester.getSemantics(find.bySemanticsLabel(S.avatarLabel(0))),
@@ -363,34 +378,35 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('ensureMember signs in, then opens the profile when none exists', (
-    tester,
-  ) async {
-    final controller = newController();
-    await controller.start();
-    final result = await openGate(tester, controller);
+  testWidgets(
+    'ensureMember signs in, then opens the profile when none exists',
+    (tester) async {
+      final controller = newController();
+      await controller.start();
+      final result = await openGate(tester, controller);
 
-    await tester.tap(find.text('act'));
-    await tester.pumpAndSettle();
-    expect(find.text(S.joinTitle), findsOneWidget);
-    expect(find.text(S.joinBody), findsOneWidget);
+      await tester.tap(find.text('act'));
+      await tester.pumpAndSettle();
+      expect(find.text(S.joinTitle), findsOneWidget);
+      expect(find.text(S.joinBody), findsOneWidget);
 
-    await tester.tap(find.text(S.continueGoogle));
-    await tester.pumpAndSettle();
-    expect(auth.signIns, [SignInProvider.google]);
-    expect(find.text(S.profileTitle), findsOneWidget);
+      await tester.tap(find.text(S.continueGoogle));
+      await tester.pumpAndSettle();
+      expect(auth.signIns, [SignInProvider.google]);
+      expect(find.text(S.profileTitle), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'Grace');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, S.join));
-    await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Grace');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, S.join));
+      await tester.pumpAndSettle();
 
-    expect(api.callsOf('setProfile').single.args, {
-      'name': 'Grace',
-      'avatar': 0,
-    });
-    expect(result.value, isTrue);
-  });
+      expect(api.callsOf('setProfile').single.args, {
+        'name': 'Grace',
+        'avatar': 0,
+      });
+      expect(result.value, isTrue);
+    },
+  );
 
   testWidgets('ensureMember on Android offers only Google', (tester) async {
     final controller = newController();

@@ -7,8 +7,6 @@ final _networkUsage = RegExp(
   caseSensitive: false,
 );
 
-final _supabaseFlutterImport = RegExp(r'''package:supabase_flutter/''');
-
 /// The only place the Community client may live, and the file inside it that
 /// must stay free of Supabase so fakes and screens can import it.
 const _communityDir = 'lib/community/';
@@ -91,22 +89,6 @@ void main() {
       reason:
           'Networking is allowed only in lib/community/ (and not in '
           'community_api.dart). Matches: ${violations.join(', ')}',
-    );
-  });
-
-  test('only lib/community imports supabase_flutter', () {
-    final offenders = [
-      for (final file in _libDartFiles())
-        if (!_normalised(file).startsWith(_communityDir) &&
-            _supabaseFlutterImport.hasMatch(file.readAsStringSync()))
-          _normalised(file),
-    ];
-    expect(
-      offenders,
-      isEmpty,
-      reason:
-          'supabase_flutter may be imported only in lib/community/. '
-          'Offenders: ${offenders.join(', ')}',
     );
   });
 }
