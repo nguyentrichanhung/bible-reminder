@@ -54,6 +54,10 @@ Future<void> shareMilestone(
 ) async {
   await controller.start();
   if (!context.mounted) return;
+  if (controller.state == CommunityState.unavailable) {
+    _report(context, S.cantReach);
+    return;
+  }
   if (!await ensureMember(context, controller)) return;
   if (!context.mounted) return;
   try {

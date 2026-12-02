@@ -97,13 +97,15 @@ class CommunityController extends ChangeNotifier {
     final List<FeedPost> page;
     try {
       page = await api.feed(limit: _pageSize);
-    } on CommunityException catch (error) {
-      if (error.failure == CommunityFailure.signedOut) {
+    } catch (error) {
+      if (error is CommunityException &&
+          error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
       } else if (!_gone(feed: feed)) {
         _state = CommunityState.unavailable;
       }
-      // A failed page never leaves the tab on the spinner.
+      // A failed page never leaves the tab on the spinner, and an unexpected
+      // error is still handled here so the memoized start always completes.
       if (_state == CommunityState.loading) _state = CommunityState.unavailable;
       _notify();
       return;

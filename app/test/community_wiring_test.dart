@@ -111,18 +111,14 @@ void main() {
     expect(communityController.state, CommunityState.signedOut);
   });
 
-  test('the guarded start logs a throwing start and keeps launching', () async {
+  test('a throwing first page leaves Community unavailable', () async {
     final controller = community();
     api.errors['feed'] = StateError('no server');
-    final printed = <String>[];
-    final original = debugPrint;
-    debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
-    addTearDown(() => debugPrint = original);
 
     startCommunity(controller);
     await pumpEventQueue();
 
     expect(api.count('feed'), 1);
-    expect(printed.single, contains('no server'));
+    expect(controller.state, CommunityState.unavailable);
   });
 }

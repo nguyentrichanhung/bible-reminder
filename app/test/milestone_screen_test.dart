@@ -124,6 +124,49 @@ void main() {
     expect(find.text(S.shared), findsNothing);
   });
 
+  testWidgets('an unavailable first page shows cantReach', (tester) async {
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    final controller = newController();
+    await show(tester, controller);
+    expect(controller.state, CommunityState.loading);
+
+    await tester.tap(find.text(S.share));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantReach), findsOneWidget);
+    expect(find.text(S.communityUnavailable), findsNothing);
+    expect(api.count('createPost'), 0);
+  });
+
+  testWidgets('opening the page makes no call before a tap', (tester) async {
+    final controller = newController();
+    await show(tester, controller);
+
+    expect(api.calls, isEmpty);
+    expect(controller.state, CommunityState.loading);
+    expect(find.text(S.share), findsOneWidget);
+  });
+
+  testWidgets('a signedOut share failure ends the session silently', (
+    tester,
+  ) async {
+    final controller = await member();
+    await show(tester, controller);
+    api.failNext(
+      'createPost',
+      const CommunityException(CommunityFailure.signedOut),
+    );
+
+    await tester.tap(find.text(S.share));
+    await tester.pumpAndSettle();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text(S.cantReach), findsNothing);
+  });
+
   testWidgets('no Share button when Community is unconfigured', (tester) async {
     final controller = CommunityController.unconfigured();
     addTearDown(controller.dispose);

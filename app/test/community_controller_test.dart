@@ -93,6 +93,25 @@ void main() {
     expect(controller.posts.map((p) => p.id), ['p1']);
   });
 
+  test(
+    'an unexpected first-page error leaves the controller unavailable',
+    () async {
+      api.feedPosts = [post('p1')];
+      api.failNext('feed', const FormatException('bad page'));
+      final controller = CommunityController(api: api, auth: auth);
+      addTearDown(controller.dispose);
+
+      await controller.start();
+
+      expect(controller.state, CommunityState.unavailable);
+
+      await controller.refresh();
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(controller.posts.map((p) => p.id), ['p1']);
+    },
+  );
+
   test('unavailable server shows unavailable and refresh recovers', () async {
     api.failures['feed'] = const CommunityException(
       CommunityFailure.unavailable,

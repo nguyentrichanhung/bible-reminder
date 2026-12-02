@@ -363,6 +363,30 @@ void main() {
     expect(find.text(S.shared), findsNWidgets(2));
   });
 
+  testWidgets('opening the album makes no call before a tap', (tester) async {
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
+    final api = FakeCommunityApi();
+    final community = CommunityController(api: api, auth: FakeCommunityAuth());
+    addTearDown(community.dispose);
+    await show(tester, community: community);
+
+    expect(api.calls, isEmpty);
+    expect(community.state, CommunityState.loading);
+    expect(find.text(S.share), findsNWidgets(2));
+
+    final seeded = find.text(milestoneLabel('painting:seed'));
+    await tester.ensureVisible(seeded);
+    await tester.pumpAndSettle();
+    await tester.tap(seeded);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MilestoneCard), findsOneWidget);
+    expect(find.text(S.share), findsOneWidget);
+    expect(api.calls, isEmpty);
+  });
+
   testWidgets('iPhone shows the Screen Time line instead of the summary', (
     tester,
   ) async {
