@@ -76,3 +76,25 @@ Notes:
 - The reminder cases use a 10-minute window because the alarm is inexact on purpose. `UNVERIFIED` on this pass: lock-screen delivery, the Settings usage-access toggle, and time-zone changes.
 
 - Reminder delivery after the final fixes (2026-12-02 01:27 KST, goal 20, nothing read today): notification posted (channel daily_reminder), lastFiredDate=2026-12-02 recorded, next alarm 2026-12-03 01:27. PASS.
+
+## v1 plan 2
+
+Community against the `bible-reminder-test` project. Build: `cd app && flutter build apk --debug --dart-define-from-file=config/community.test.json`, installed on `emulator-5554` (API 36). Screenshots are `screenshots/v2-*.png`. Rows stay empty until the live check runs; each becomes PASS, FAIL or UNVERIFIED.
+
+| Case | Command | Result |
+|---|---|---|
+| Feed loads while signed out | | |
+| Sign in with Google, then Join | | |
+| First profile: display name and picture | | |
+| Name rules: 2–24 characters, banned words, the 30-day cooldown, the admin lock | | |
+| Share from a milestone on Today | | |
+| Share from the Album | | |
+| Feed paging past the first 20 posts | | |
+| Reactions: add, change, remove | | |
+| Hide a post | | |
+| Hide a person, then unhide in Settings › Hidden people | | |
+| Admin: All posts, Hide/Unhide, Delete, Reset name, Lock name | | |
+| Sign out | | |
+| Delete account, and the dashboard shows no auth user, profile, posts, reactions or hides | | |
+| Offline first: no Community request until the Community tab opens | | |
+| Keep-alive workflow run | | |
