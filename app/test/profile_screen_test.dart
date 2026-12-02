@@ -190,6 +190,79 @@ void main() {
     expect(result.value, isTrue);
   });
 
+  testWidgets('an admin lock during the session locks the server name', (
+    tester,
+  ) async {
+    final controller = await member();
+    final result = await openProfile(tester, controller);
+    // An admin reset and lock lands while this screen is open, so the name it
+    // started with is stale.
+    api.profile = Profile(
+      id: 'me',
+      name: 'Reader 1234',
+      avatar: 2,
+      isAdmin: false,
+      nameLocked: true,
+      nameChangedAt: null,
+    );
+    api.failures['setProfile'] = const CommunityException(
+      CommunityFailure.nameLocked,
+    );
+
+    await tester.enterText(find.byType(TextField), 'Grace2');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+    expect(find.text('Reader 1234'), findsOneWidget);
+    expect(find.text(S.nameLocked), findsOneWidget);
+
+    api.failures.remove('setProfile');
+    await tester.tap(find.byType(Avatar).at(3));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(api.callsOf('setProfile').last.args, {
+      'name': 'Reader 1234',
+      'avatar': 3,
+    });
+    expect(result.value, isTrue);
+  });
+
+  testWidgets('a failed picture save keeps the locked message', (tester) async {
+    final controller = await member(locked: true);
+    await openProfile(tester, controller);
+    expect(find.text(S.nameLocked), findsOneWidget);
+    api.failures['setProfile'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    await tester.tap(find.byType(Avatar).at(1));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.nameLocked), findsOneWidget);
+    expect(find.text(S.cantReach), findsOneWidget);
+  });
+
+  testWidgets('a double tap saves once', (tester) async {
+    final controller = await member();
+    await openProfile(tester, controller);
+    final hold = api.holdNext('setProfile');
+
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pump();
+
+    expect(api.count('setProfile'), 1);
+    hold.complete();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('avatar targets are 48dp and announce Picture n', (tester) async {
     final semantics = tester.ensureSemantics();
     final controller = await member(avatar: 2);
@@ -289,6 +362,24 @@ void main() {
 
     expect(result.value, isFalse);
     expect(find.text(S.signInFailed), findsOneWidget);
+  });
+
+  testWidgets('the sign-in sheet fits 320 dp at 2.0x text', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final controller = newController();
+    await controller.start();
+    await openGate(tester, controller);
+    await tester.tap(find.text('act'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(S.joinTitle), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, S.continueGoogle), findsOneWidget);
   });
 
   testWidgets('320 dp at 2.0x text has no overflow', (tester) async {

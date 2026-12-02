@@ -41,7 +41,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _name = TextEditingController(text: profile?.name ?? '');
     _avatar = profile?.avatar ?? 0;
     _locked = profile?.nameLocked ?? false;
-    if (_locked) _error = S.nameLocked;
   }
 
   @override
@@ -61,22 +60,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } on CommunityException catch (error) {
       if (!mounted) return;
+      if (error.failure == CommunityFailure.nameLocked) {
+        // An admin lock also resets the server name, so the cached one may be
+        // stale and a picture-only save has to send the server's current name.
+        await widget.controller.reloadProfile();
+        if (!mounted) return;
+        setState(() {
+          _saving = false;
+          _locked = true;
+          final stored = widget.controller.profile?.name;
+          if (stored != null) _name.text = stored;
+        });
+        return;
+      }
       final inline = switch (error.failure) {
         CommunityFailure.nameNotAllowed => S.nameNotAllowed,
         CommunityFailure.nameTooSoon when error.retryAt != null =>
           S.nameTooSoon(monthDay(error.retryAt!)),
-        CommunityFailure.nameLocked => S.nameLocked,
         _ => null,
       };
       setState(() {
         _saving = false;
-        // A locked name still allows a picture-only save, which has to send
-        // the stored name back unchanged.
-        if (error.failure == CommunityFailure.nameLocked) {
-          _locked = true;
-          final stored = widget.controller.profile?.name;
-          if (stored != null) _name.text = stored;
-        }
         _error = inline;
       });
       if (inline == null) _report(S.cantReach);
@@ -115,7 +119,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   labelStyle: TypeStyles.label,
                   helperText: S.nameHelp,
                   helperMaxLines: 3,
-                  errorText: _error,
+                  errorText: _locked ? S.nameLocked : _error,
                   errorMaxLines: 3,
                   counterText: S.nameCounter(_count),
                 ),

@@ -131,6 +131,16 @@ class CommunityController extends ChangeNotifier {
     _notify();
   }
 
+  /// Reloads just the account, for a screen whose cached profile the server
+  /// has changed (an admin reset and lock, for one).
+  Future<void> reloadProfile() async {
+    if (_api == null) return;
+    final account = _account;
+    await _loadAccountOf(account);
+    if (_gone(account: account)) return;
+    _notify();
+  }
+
   Future<void> loadMore() async {
     final api = _api;
     final cursor = _cursor;
