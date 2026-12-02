@@ -34,9 +34,7 @@ Future<bool> ensureMember(
   }
   if (state == CommunityState.needsProfile) {
     final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => ProfileScreen(controller: controller),
-      ),
+      MaterialPageRoute(builder: (_) => ProfileScreen(controller: controller)),
     );
     return saved ?? false;
   }
@@ -45,10 +43,31 @@ Future<bool> ensureMember(
   return false;
 }
 
+/// Posts [code] after starting Community and making the person a member, in
+/// that order (R19). A failure the signed-out state did not cause shows
+/// [S.cantReach]; the caller reads [CommunityController.postedCodes] for the
+/// label.
+Future<void> shareMilestone(
+  BuildContext context,
+  CommunityController controller,
+  String code,
+) async {
+  await controller.start();
+  if (!context.mounted) return;
+  if (!await ensureMember(context, controller)) return;
+  if (!context.mounted) return;
+  try {
+    await controller.share(code);
+  } on CommunityException catch (error) {
+    if (!context.mounted) return;
+    if (error.failure != CommunityFailure.signedOut) {
+      _report(context, S.cantReach);
+    }
+  }
+}
+
 void _report(BuildContext context, String message) {
-  ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
 
 Future<SignInProvider?> _chooseProvider(

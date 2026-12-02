@@ -1,12 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
+import '../community/community_controller.dart';
 import '../domain/album.dart';
 import '../domain/milestones.dart';
 import '../ui/editorial_theme.dart';
 import '../ui/format.dart';
 import '../ui/strings.dart';
 import '../ui/widgets/painting_view.dart';
+import '../ui/widgets/share_pill.dart';
+import 'community_gate.dart';
 import 'milestone_screen.dart';
 import 'painting_screen.dart';
 
@@ -15,13 +18,54 @@ const _thumbShape = BorderRadius.all(Radius.circular(8));
 final _setTitle = TypeStyles.label.copyWith(color: Palette.muted);
 
 /// The reward collection: every painting by set, then the milestones reached.
-class AlbumScreen extends StatelessWidget {
-  const AlbumScreen({super.key, required this.controller});
+class AlbumScreen extends StatefulWidget {
+  const AlbumScreen({
+    super.key,
+    required this.controller,
+    required this.community,
+  });
 
   final AppController controller;
+  final CommunityController community;
+
+  @override
+  State<AlbumScreen> createState() => _AlbumScreenState();
+}
+
+class _AlbumScreenState extends State<AlbumScreen> {
+  /// Codes with a share in flight, so their pill stays disabled until it ends.
+  final _sharing = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.community.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.community.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _share(String code) async {
+    if (!_sharing.add(code)) return;
+    setState(() {});
+    try {
+      await shareMilestone(context, widget.community, code);
+    } finally {
+      _sharing.remove(code);
+      if (mounted) setState(() {});
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     final album = controller.album;
     if (album == null) {
       return Center(child: Text(S.cantOpenData, style: TypeStyles.label));
@@ -64,7 +108,13 @@ class AlbumScreen extends StatelessWidget {
               const SizedBox(height: 24),
               Text(S.milestones, style: _setTitle),
               for (final milestone in milestones)
-                _MilestoneRow(milestone: milestone, album: album),
+                _MilestoneRow(
+                  milestone: milestone,
+                  album: album,
+                  community: widget.community,
+                  sharing: _sharing.contains(milestone.code),
+                  onShare: () => _share(milestone.code),
+                ),
             ],
           ],
         ),
@@ -194,17 +244,32 @@ class _Dots extends StatelessWidget {
 }
 
 class _MilestoneRow extends StatelessWidget {
-  const _MilestoneRow({required this.milestone, required this.album});
+  const _MilestoneRow({
+    required this.milestone,
+    required this.album,
+    required this.community,
+    required this.sharing,
+    required this.onShare,
+  });
 
   final Milestone milestone;
   final Album album;
+  final CommunityController community;
+  final bool sharing;
+  final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
+    final configured = community.state != CommunityState.unconfigured;
+    final posted = community.postedCodes.contains(milestone.code);
     return InkWell(
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MilestoneScreen(code: milestone.code, album: album),
+          builder: (_) => MilestoneScreen(
+            code: milestone.code,
+            album: album,
+            community: community,
+          ),
         ),
       ),
       child: Container(
@@ -223,6 +288,13 @@ class _MilestoneRow extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Text(monthDay(milestone.achievedAt), style: TypeStyles.meta),
+            if (configured) ...[
+              const SizedBox(width: 12),
+              if (posted)
+                Text(S.shared, style: TypeStyles.meta)
+              else
+                SharePill(label: S.share, onTap: sharing ? null : onShare),
+            ],
           ],
         ),
       ),

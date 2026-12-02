@@ -192,6 +192,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       body: switch (_tab) {
         0 => TodayScreen(
           controller: controller,
+          community: widget.community,
           onEditGoal: () => _push(GoalEditScreen(controller: controller)),
           onSettings: () => _push(SettingsScreen(controller: controller)),
           onChooseApp: () => _push(ReaderEditScreen(controller: controller)),
@@ -203,7 +204,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           goalMinutes: controller.goal?.minutes ?? 0,
           reportingOffset: controller.reportingOffset,
         ),
-        2 => AlbumScreen(controller: controller),
+        2 => AlbumScreen(controller: controller, community: widget.community),
         _ => CommunityScreen(controller: widget.community),
       },
       // Four labels do not fit 320dp at 2.0 text, so the bar keeps its own

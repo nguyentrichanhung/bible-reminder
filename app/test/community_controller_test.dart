@@ -74,6 +74,25 @@ void main() {
     expect(api.count('feed'), 2);
   });
 
+  test('a second start joins the page the first one is loading', () async {
+    api.feedPosts = [post('p1')];
+    final hold = api.holdNext('feed');
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+
+    final first = controller.start();
+    final second = controller.start();
+    expect(identical(first, second), isTrue);
+    await pumpEventQueue();
+    expect(api.count('feed'), 1);
+
+    hold.complete();
+    await Future.wait([first, second]);
+
+    expect(api.count('feed'), 1);
+    expect(controller.posts.map((p) => p.id), ['p1']);
+  });
+
   test('unavailable server shows unavailable and refresh recovers', () async {
     api.failures['feed'] = const CommunityException(
       CommunityFailure.unavailable,
