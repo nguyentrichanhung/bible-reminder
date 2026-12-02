@@ -12,9 +12,9 @@ final _networkUsage = RegExp(
 const _communityDir = 'lib/community/';
 const _pureApiFile = 'lib/community/community_api.dart';
 
-/// Whether a network-detector match on [line] of [path] is allowed. Launch
-/// opens no SDK (R24), so nothing outside the Community directory may match.
-bool networkAllowed(String path, String line) {
+/// Whether a network-detector match on [path] is allowed. Launch opens no SDK
+/// (R24), so nothing outside the Community directory may match.
+bool networkAllowed(String path) {
   final file = path.replaceAll(r'\', '/');
   if (file.startsWith(_communityDir)) return file != _pureApiFile;
   return false;
@@ -47,20 +47,12 @@ void main() {
   });
 
   test('launch code may not touch the network', () {
-    const import = "import 'package:supabase_flutter/supabase_flutter.dart';";
-    const opener = 'lib/community/community_open.dart';
-    expect(networkAllowed('lib/main.dart', import), isFalse);
-    expect(
-      networkAllowed('lib/main.dart', 'Supabase.initialize(url: url)'),
-      isFalse,
-    );
-    expect(networkAllowed('lib/screens/today_screen.dart', import), isFalse);
-    expect(networkAllowed(_pureApiFile, import), isFalse);
-    expect(networkAllowed(opener, import), isTrue);
-    expect(
-      networkAllowed(opener, 'httpClient: UnavailableOn5xxClient(),'),
-      isTrue,
-    );
+    // Nothing outside the Community directory may match, so the match itself
+    // is the whole test.
+    expect(networkAllowed('lib/main.dart'), isFalse);
+    expect(networkAllowed('lib/screens/today_screen.dart'), isFalse);
+    expect(networkAllowed(_pureApiFile), isFalse);
+    expect(networkAllowed('lib/community/community_open.dart'), isTrue);
   });
 
   test('network code lives only in lib/community/', () {
@@ -71,10 +63,10 @@ void main() {
       if (path.endsWith('community/supabase_community_api.dart')) {
         sawClient = true;
       }
+      if (networkAllowed(path)) continue;
       final lines = file.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
         if (!_networkUsage.hasMatch(lines[i])) continue;
-        if (networkAllowed(path, lines[i])) continue;
         violations.add('$path:${i + 1}');
       }
     }
