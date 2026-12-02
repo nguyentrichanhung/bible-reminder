@@ -188,7 +188,7 @@ class CommunityController extends ChangeNotifier {
 
   Future<bool> signIn(SignInProvider provider) async {
     final api = _api;
-    if (api == null) return false;
+    if (api == null || _signingIn) return false;
     final pending = _pendingSignOut;
     if (pending != null) {
       try {

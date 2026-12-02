@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show Tristate;
 
@@ -91,6 +92,17 @@ void main() {
   }
 
   /// The app over a real store, with the Community controller from [setUp].
+  /// Drags the feed down far enough to start a refresh.
+  Future<void> pull(WidgetTester tester) async {
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, 300),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+  }
+
   Future<AppController> loadedApp(WidgetTester tester) async {
     late LocalStore store;
     late Directory dir;
@@ -282,6 +294,27 @@ void main() {
     expect(find.text(S.continueGoogle), findsNothing);
   });
 
+  testWidgets('a join pill starts one sign-in on a double tap', (tester) async {
+    api.profile = profile();
+    api.feedPosts = [post('p1')];
+
+    await controller.start();
+    await show(tester);
+
+    final hold = auth.holdSignIn = Completer<void>();
+    await tester.tap(find.text(S.continueGoogle));
+    await tester.pump();
+    await tester.tap(find.text(S.continueGoogle));
+    await tester.pump();
+    expect(auth.signIns, hasLength(1));
+
+    hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(auth.signIns, hasLength(1));
+    expect(controller.state, CommunityState.member);
+  });
+
   testWidgets('own post menu offers delete; others offer the two hides', (
     tester,
   ) async {
@@ -419,6 +452,25 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('a page of unknown posts still pages so the feed fills', (
+    tester,
+  ) async {
+    api.feedPosts = [
+      for (var i = 0; i < 20; i++)
+        post('u$i', name: 'Unknown $i', code: 'painting:new-id'),
+      post('k1', name: 'Known', code: 'goal-days:30'),
+    ];
+    await controller.start();
+    await show(tester);
+    await tester.pump();
+    await tester.pump();
+
+    expect(api.count('feed'), 2);
+    expect(controller.posts, hasLength(21));
+    expect(find.byType(MilestoneCard), findsOneWidget);
+    expect(find.text('Known'), findsOneWidget);
+  });
+
   testWidgets('a failed loadMore shows cantReach once, not in a loop', (
     tester,
   ) async {
@@ -474,6 +526,31 @@ void main() {
     expect(api.callsOf('feed').last.args['before'], isNull);
   });
 
+  testWidgets('a failed refresh shows only the unavailable line and recovers', (
+    tester,
+  ) async {
+    api.feedPosts = [post('p1')];
+    await controller.start();
+    await show(tester);
+    expect(find.byType(MilestoneCard), findsOneWidget);
+
+    api.failNext(
+      'feed',
+      const CommunityException(CommunityFailure.unavailable),
+    );
+    await pull(tester);
+
+    expect(controller.state, CommunityState.unavailable);
+    expect(find.text(S.communityUnavailable), findsOneWidget);
+    expect(find.byType(MilestoneCard), findsNothing);
+    expect(find.text('Other Reader'), findsNothing);
+
+    await pull(tester);
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(find.byType(MilestoneCard), findsOneWidget);
+  });
+
   testWidgets('an unknown code from a newer app is not shown', (tester) async {
     api.feedPosts = [
       post('p1', name: 'Newer App', code: 'verse:1'),
@@ -487,6 +564,30 @@ void main() {
     expect(find.text('Known'), findsOneWidget);
     expect(find.byType(MilestoneCard), findsOneWidget);
     expect(find.text(S.days(7)), findsOneWidget);
+  });
+
+  testWidgets('unknown values under a known kind are not shown', (tester) async {
+    api.feedPosts = [
+      post('p1', name: 'New Painting', code: 'painting:new-id'),
+      post('p2', name: 'New Set', code: 'set:new-id'),
+      post('p3', name: 'New Days', code: 'goal-days:2'),
+      post('p4', name: 'New Hours', code: 'hours:7'),
+      post('p5', name: 'Known', code: 'goal-days:7'),
+    ];
+
+    await controller.start();
+    await show(tester);
+
+    for (final name in [
+      'New Painting',
+      'New Set',
+      'New Days',
+      'New Hours',
+    ]) {
+      expect(find.text(name), findsNothing);
+    }
+    expect(find.byType(MilestoneCard), findsOneWidget);
+    expect(find.text('Known'), findsOneWidget);
   });
 
   testWidgets('MilestoneCard without album shows a complete painting', (

@@ -1041,6 +1041,24 @@ void main() {
     expect(controller.profile?.name, 'Grace');
   });
 
+  test('a second sign-in while one is in flight does nothing', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    api.profile = reader();
+    final hold = auth.holdSignIn = Completer<void>();
+
+    final first = controller.signIn(SignInProvider.google);
+    final second = await controller.signIn(SignInProvider.apple);
+
+    expect(second, isFalse);
+    expect(auth.signIns, [SignInProvider.google]);
+
+    hold.complete();
+
+    expect(await first, isTrue);
+    expect(auth.signIns, [SignInProvider.google]);
+  });
+
   test('unconfigured controller ignores every action', () async {
     final controller = CommunityController.unconfigured();
     addTearDown(controller.dispose);

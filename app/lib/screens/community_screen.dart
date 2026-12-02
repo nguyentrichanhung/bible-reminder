@@ -40,26 +40,66 @@ class CommunityScreen extends StatefulWidget {
 }
 
 class _CommunityScreenState extends State<CommunityScreen> {
+  final _scroll = ScrollController();
+
   /// True while the feed is already inside the distance that loads the next
   /// page, so one approach to the end loads one page.
   bool _atEnd = false;
 
+  /// True after a failed page: the next approach to the end may retry, but the
+  /// screen never retries on its own.
+  bool _paused = false;
+
+  bool _joining = false;
+
+  /// The feed the latches were last evaluated against.
+  int _posts = 0;
+  CommunityState _state = CommunityState.loading;
+
   CommunityController get _controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _posts = _controller.posts.length;
+    _state = _controller.state;
+    _controller.addListener(_changed);
+    _fillAfterFrame();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_changed);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final posts = _controller.posts.length;
+    final state = _controller.state;
+    if (posts != _posts || state != _state) {
+      _paused = false;
+      _atEnd = false;
+      _posts = posts;
+      _state = state;
+    }
+    setState(() {});
+    _fillAfterFrame();
+  }
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: RefreshIndicator(
-        onRefresh: _controller.refresh,
+        onRefresh: _refresh,
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
           child: SingleChildScrollView(
+            controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(24),
-            child: ListenableBuilder(
-              listenable: _controller,
-              builder: (context, _) => _feed(),
-            ),
+            child: _feed(),
           ),
         ),
       ),
@@ -70,14 +110,15 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final state = _controller.state;
     final posts = <(FeedPost, MilestoneKind)>[];
     for (final post in _controller.posts) {
-      final kind = _kindOf(post.code);
-      // A newer app can post a kind this build does not know.
-      if (kind != null) posts.add((post, kind));
+      // A newer app can post a code this build has no card for.
+      if (!isKnownCode(post.code)) continue;
+      posts.add((post, kindOf(post.code)));
     }
     final loaded =
         state != CommunityState.loading &&
         state != CommunityState.unavailable &&
         state != CommunityState.unconfigured;
+    final shown = loaded ? posts : const <(FeedPost, MilestoneKind)>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -87,12 +128,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
         if (state == CommunityState.unavailable ||
             state == CommunityState.unconfigured)
           Text(S.communityUnavailable, style: _muted),
-        for (final (post, kind) in posts)
+        for (final (post, kind) in shown)
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: _postTile(post, kind),
           ),
-        if (posts.isEmpty && loaded)
+        if (shown.isEmpty && loaded)
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: Text(S.noPosts, style: _muted),
@@ -118,7 +159,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         for (final provider in _controller.providers) ...[
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: () => _join(provider),
+            onPressed: _joining ? null : () => _join(provider),
             child: Text(
               provider == SignInProvider.apple
                   ? S.continueApple
@@ -232,8 +273,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
     );
   }
 
+  /// Signs in with [provider] and creates the profile on the way. The pills
+  /// stay disabled until it ends, so one tap starts one sign-in.
   Future<void> _join(SignInProvider provider) async {
-    await ensureMember(context, _controller, provider: provider);
+    if (_joining) return;
+    setState(() => _joining = true);
+    try {
+      await ensureMember(context, _controller, provider: provider);
+    } finally {
+      if (mounted) setState(() => _joining = false);
+    }
   }
 
   Future<void> _react(FeedPost post, Reaction kind) async {
@@ -277,11 +326,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
   /// Runs one Community action and reports a failure the session did not
   /// cause; a lost session switches the screen to the join tile instead.
-  Future<void> _act(Future<void> Function() action) async {
+  Future<void> _act(
+    Future<void> Function() action, {
+    VoidCallback? onFailure,
+  }) async {
     try {
       await action();
     } on CommunityException catch (error) {
-      if (!mounted || error.failure == CommunityFailure.signedOut) return;
+      if (!mounted) return;
+      onFailure?.call();
+      if (error.failure == CommunityFailure.signedOut) return;
       _report(S.cantReach);
     }
   }
@@ -292,21 +346,41 @@ class _CommunityScreenState extends State<CommunityScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _loadMore() =>
+      _act(_controller.loadMore, onFailure: () => _paused = true);
+
+  Future<void> _refresh() async {
+    _paused = false;
+    _atEnd = false;
+    await _controller.refresh();
+  }
+
+  /// A page can be shorter than the viewport, or render nothing at all when
+  /// every post in it has an unknown code, so after each feed change the
+  /// screen checks once whether another page is still needed.
+  void _fillAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _paused || !_controller.hasMore) return;
+      if (!_scroll.hasClients) return;
+      final position = _scroll.position;
+      if (position.pixels >= position.maxScrollExtent - _loadMoreDistance) {
+        unawaited(_loadMore());
+      }
+    });
+  }
+
   bool _onScroll(ScrollNotification notification) {
     final metrics = notification.metrics;
     if (!metrics.hasContentDimensions) return false;
     final near = metrics.pixels >= metrics.maxScrollExtent - _loadMoreDistance;
-    if (near && !_atEnd) unawaited(_act(_controller.loadMore));
+    if (!near) {
+      // Leaving the end lets a failed page be tried again.
+      _paused = false;
+    } else if (!_atEnd && !_paused) {
+      unawaited(_loadMore());
+    }
     _atEnd = near;
     return false;
-  }
-}
-
-MilestoneKind? _kindOf(String code) {
-  try {
-    return kindOf(code);
-  } on ArgumentError {
-    return null;
   }
 }
 
