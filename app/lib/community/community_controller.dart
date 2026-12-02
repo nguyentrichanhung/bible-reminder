@@ -58,14 +58,6 @@ class CommunityController extends ChangeNotifier {
   bool _savingProfile = false;
   bool _deletingAccount = false;
   bool _signingIn = false;
-
-  /// The user id the in-flight sign-in is establishing, known once auth
-  /// returns; an auth event for that id repeats the sign-in's own load.
-  String? _signingInAs;
-
-  /// An auth event that arrived during a sign-in before the id above was
-  /// known; it is kept and judged once auth returns (R13a).
-  String? _signInEventId;
   bool _disposed = false;
 
   /// Bumped whenever the session changes, so a load or a session-loss report
@@ -177,67 +169,59 @@ class CommunityController extends ChangeNotifier {
     }
     if (_disposed) return false;
     _signingIn = true;
-    _signingInAs = null;
-    _signInEventId = null;
+    String? published;
     try {
-      return await _signIn(provider);
+      published = await _signIn(provider);
     } finally {
       _signingIn = false;
-      _signingInAs = null;
-      _signInEventId = null;
+      if (!_disposed) {
+        // Whatever the sign-in did, settle the session auth actually holds.
+        final current = _auth!.userId;
+        if (current != published) await _onUserId(current);
+      }
     }
+    return published != null && published == _auth!.userId;
   }
 
-  Future<bool> _signIn(SignInProvider provider) async {
+  /// Signs in and loads the account. Returns the user id it published, or null
+  /// when nothing was published.
+  Future<String?> _signIn(SignInProvider provider) async {
     final attempt = _account;
     final bool signedIn;
     try {
       signedIn = await _auth!.signIn(provider);
     } on CommunityException catch (error) {
-      if (_disposed) return false;
+      if (_disposed) return null;
       if (error.failure == CommunityFailure.signedOut) {
         await _lostSession(attempt, error);
-        return false;
+        return null;
       }
       rethrow;
     }
-    if (!signedIn || _disposed) return false;
-    _signingInAs = _auth.userId;
-    final deferred = _signInEventId;
-    _signInEventId = null;
-    if (deferred != null && deferred != _signingInAs) {
-      // Another account took over before ours was known: it owns the session.
-      await _onUserId(deferred);
-      return false;
-    }
+    if (!signedIn || _disposed) return null;
     _sessionUserId = _auth.userId;
     final userId = _auth.userId;
     final account = _account;
     try {
       await _loadAccount();
     } on CommunityException catch (error) {
-      if (_disposed) return false;
+      if (_disposed) return null;
       if (error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
-        return false;
+        return null;
       }
-      if (_gone(account: account)) return false;
+      if (_gone(account: account)) return null;
       rethrow;
     }
     // A load that another session replaced proves nothing about this sign-in.
-    if (_gone(account: account)) return false;
-    if (_auth.userId != userId) {
-      // Authentication moved on while the account loaded; that session owns
-      // the state and this load must not be published.
-      await _onUserId(_auth.userId);
-      return false;
-    }
+    if (_gone(account: account)) return null;
+    if (_auth.userId != userId) return null;
     if (_state != CommunityState.member &&
         _state != CommunityState.needsProfile) {
-      return false;
+      return null;
     }
     _notify();
-    return true;
+    return userId;
   }
 
   Future<void> saveProfile({required String name, required int avatar}) async {
@@ -515,18 +499,9 @@ class CommunityController extends ChangeNotifier {
       _notify();
       return;
     }
+    // A sign-in in flight settles the session itself when it ends (R14).
+    if (_signingIn) return;
     if (id == _sessionUserId) return;
-    if (_signingIn) {
-      final target = _signingInAs;
-      if (target == null) {
-        // The sign-in's own event can arrive before auth knows its id; keep it
-        // and judge it when auth returns instead of dropping another account.
-        _signInEventId = id;
-        return;
-      }
-      // The sign-in's own load publishes the session it establishes.
-      if (id == target) return;
-    }
     _sessionUserId = id;
     _account++;
     final account = _account;

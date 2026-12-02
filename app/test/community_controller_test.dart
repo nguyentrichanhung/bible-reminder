@@ -894,8 +894,6 @@ void main() {
     api.profile = reader(id: 'b', name: 'Bob');
     auth.signedInAs('b');
     await pumpEventQueue();
-    expect(controller.state, CommunityState.member);
-    expect(controller.profile?.name, 'Bob');
 
     hold.complete();
 
@@ -903,6 +901,88 @@ void main() {
     expect(controller.state, CommunityState.member);
     expect(controller.profile?.name, 'Bob');
     expect(seen, isNot(contains('Alice')));
+  });
+
+  test(
+    'a cancelled sign-in that switched accounts shows the new account',
+    () async {
+      api.feedPosts = [post('p1')];
+      final controller = await started();
+      expect(controller.state, CommunityState.signedOut);
+      auth.signedIn = false;
+      api.profile = reader(id: 'b', name: 'Bob');
+
+      final hold = auth.holdSignIn = Completer<void>();
+      final signingIn = controller.signIn(SignInProvider.google);
+      await pumpEventQueue();
+      auth.userId = 'b';
+      hold.complete();
+
+      expect(await signingIn, isFalse);
+      expect(controller.state, CommunityState.member);
+      expect(controller.profile?.name, 'Bob');
+    },
+  );
+
+  test('a sign-in that throws still shows the account auth moved to', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    api.profile = reader(id: 'b', name: 'Bob');
+    auth.signInFailure = const CommunityException(CommunityFailure.unavailable);
+
+    final hold = auth.holdSignIn = Completer<void>();
+    final signingIn = controller.signIn(SignInProvider.google);
+    await pumpEventQueue();
+    auth.userId = 'b';
+    hold.complete();
+
+    await expectLater(signingIn, throwsA(isA<CommunityException>()));
+
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Bob');
+  });
+
+  test('events during a sign-in do not beat the session it establishes', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'a';
+    api.profile = reader(id: 'a', name: 'Alice');
+    final controller = await started();
+    expect(controller.profile?.name, 'Alice');
+
+    auth.signInAs = 'a';
+    final hold = api.holdNext('myProfile');
+    final signingIn = controller.signIn(SignInProvider.google);
+    await pumpEventQueue();
+
+    // A different account's event, then A's again, while the load is in flight.
+    api.profile = reader(id: 'b', name: 'Bob');
+    auth.emitUserIdChange('b');
+    auth.emitUserIdChange('a');
+    await pumpEventQueue();
+
+    hold.complete();
+
+    expect(await signingIn, isTrue);
+    expect(controller.profile?.name, 'Alice');
+
+    // A later switch still loads the other account.
+    auth.signedInAs('b');
+    await pumpEventQueue();
+
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Bob');
+  });
+
+  test('a normal sign-in loads its account once', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    api.profile = reader();
+
+    expect(await controller.signIn(SignInProvider.google), isTrue);
+
+    expect(api.count('myProfile'), 1);
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Grace');
   });
 
   test('unconfigured controller ignores every action', () async {

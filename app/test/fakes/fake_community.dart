@@ -221,6 +221,9 @@ class FakeCommunityAuth implements CommunityAuth {
   /// When set, [signOut] waits for it before returning.
   Completer<void>? holdSignOut;
 
+  /// When set, [signIn] waits for it before returning.
+  Completer<void>? holdSignIn;
+
   final signIns = <SignInProvider>[];
   int signOuts = 0;
 
@@ -232,6 +235,8 @@ class FakeCommunityAuth implements CommunityAuth {
   @override
   Future<bool> signIn(SignInProvider provider) async {
     signIns.add(provider);
+    final hold = holdSignIn;
+    if (hold != null) await hold.future;
     final failure = signInFailure;
     if (failure != null) throw failure;
     if (!signedIn) return false;
