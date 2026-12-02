@@ -166,6 +166,8 @@ class CommunityController extends ChangeNotifier {
     final api = _api;
     final cursor = _cursor;
     if (api == null || cursor == null || !_hasMore || _loadingMore) return;
+    // An unavailable feed shows one line; paging resumes after a refresh.
+    if (_state == CommunityState.unavailable) return;
     _loadingMore = true;
     _notify();
     final feed = _feed;
@@ -189,19 +191,20 @@ class CommunityController extends ChangeNotifier {
   Future<bool> signIn(SignInProvider provider) async {
     final api = _api;
     if (api == null || _signingIn) return false;
-    final pending = _pendingSignOut;
-    if (pending != null) {
-      try {
-        await pending;
-      } catch (_) {
-        // The sign-out belongs to the session being replaced (R12a: a failed
-        // sign-out is only retried by the next loss trigger).
-      }
-    }
-    if (_disposed) return false;
+    // Claim the sign-in before any await so a second tap can't slip past.
     _signingIn = true;
     String? published;
     try {
+      final pending = _pendingSignOut;
+      if (pending != null) {
+        try {
+          await pending;
+        } catch (_) {
+          // The sign-out belongs to the session being replaced (R12a: a failed
+          // sign-out is only retried by the next loss trigger).
+        }
+      }
+      if (_disposed) return false;
       published = await _signIn(provider);
     } finally {
       _signingIn = false;

@@ -757,6 +757,42 @@ void main() {
     },
   );
 
+  test('two sign-ins during a pending sign-out start one', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+
+    final hold = auth.holdSignOut = Completer<void>();
+    final signingOut = controller.signOut();
+    await pumpEventQueue();
+    final first = controller.signIn(SignInProvider.google);
+    final second = controller.signIn(SignInProvider.google);
+
+    hold.complete();
+    await signingOut;
+    expect(await second, isFalse);
+    expect(await first, isTrue);
+    expect(auth.signIns, hasLength(1));
+  });
+
+  test('an unavailable feed does not page', () async {
+    api.feedPosts = [for (var i = 0; i < 25; i++) post('p$i')];
+    final controller = await started();
+    expect(controller.hasMore, isTrue);
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    await controller.refresh();
+    expect(controller.state, CommunityState.unavailable);
+    final before = api.count('feed');
+
+    await controller.loadMore();
+
+    expect(api.count('feed'), before);
+    expect(controller.loadingMore, isFalse);
+  });
+
   test(
     'a failed sign-out is retried by the next loss, not by a null event',
     () async {
