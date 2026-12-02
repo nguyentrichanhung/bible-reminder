@@ -949,8 +949,11 @@ class CommunityController extends ChangeNotifier {
     if (id == _sessionUserId) return;
     _sessionUserId = id;
     _markSignedIn();
-    // The previous account's rows and caches are gone before the load (R26a).
+    // The previous account's rows and caches are gone before the load, and
+    // nothing member-only is offered until this account's own profile is in
+    // (R26a).
     _beginIdentity();
+    _state = CommunityState.loading;
     _notify();
     final account = _account;
     try {
@@ -963,6 +966,8 @@ class CommunityController extends ChangeNotifier {
       if (_gone(account: account)) return;
       _state = CommunityState.unavailable;
     }
+    // A newer identity owns the feed now; this load must not reload it.
+    if (_gone(account: account)) return;
     _notify();
     await _reloadFeed();
   }

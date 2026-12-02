@@ -681,6 +681,52 @@ void main() {
     },
   );
 
+  test('a new account is not a member until its own profile loads', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+    final hold = api.holdNext('myProfile');
+
+    api.profile = reader(id: 'b', name: 'Bob');
+    auth.signedInAs('b');
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.loading);
+    expect(controller.profile, isNull);
+
+    hold.complete();
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Bob');
+  });
+
+  test('a stale account load does not reload the newer feed', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    final bLoad = api.holdNext('myProfile');
+    api.profile = reader(id: 'b', name: 'Bob');
+    auth.signedInAs('b');
+    await pumpEventQueue();
+
+    api.profile = reader(id: 'c', name: 'Cy');
+    auth.signedInAs('c');
+    await pumpEventQueue();
+    expect(controller.profile?.name, 'Cy');
+    final feeds = api.count('feed');
+
+    // B's load lands after C's: it must not start another page for C.
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    bLoad.complete();
+    await pumpEventQueue();
+    expect(api.count('feed'), feeds);
+    expect(controller.state, CommunityState.member);
+  });
+
   test('a held share or reaction does not block the next account', () async {
     api.feedPosts = [post('p1')];
     auth.userId = 'me';
