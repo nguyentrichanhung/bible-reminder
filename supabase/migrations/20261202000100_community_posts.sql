@@ -178,6 +178,13 @@ begin
     raise exception 'not_signed_in';
   end if;
 
+  -- A caller with no profile cannot hide anything. The code is the SQLSTATE
+  -- the app maps to signedOut, so a vanished profile ends the session rather
+  -- than pretending the hide worked (R33).
+  if not exists (select 1 from profiles p where p.id = v_uid) then
+    raise exception 'profile_required' using errcode = 'insufficient_privilege';
+  end if;
+
   perform 1 from posts p where p.id = p_post for key share;
   if not found then
     return;
@@ -201,10 +208,16 @@ begin
     raise exception 'not_signed_in';
   end if;
 
+  if not exists (select 1 from profiles p where p.id = v_uid) then
+    raise exception 'profile_required' using errcode = 'insufficient_privilege';
+  end if;
+
   if p_user = v_uid then
     raise exception 'not_allowed';
   end if;
 
+  -- A target that is already gone returns silently; only the caller's own
+  -- missing profile is an error (R33).
   perform 1 from profiles p where p.id = p_user for key share;
   if not found then
     return;

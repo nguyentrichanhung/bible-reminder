@@ -284,6 +284,30 @@ end $$;
 do $$
 declare
   v_post uuid;
+begin
+  perform tests.as_owner();
+  select id into v_post from posts where author = 'a0a00000-0000-4000-8000-00000000000a'
+    and code = 'painting:seed';
+
+  -- A caller with no profile cannot hide: the app maps 42501 to a lost
+  -- session, so the menu that is only shown to members never pretends (R33).
+  perform tests.as_user('f00d0000-0000-4000-8000-00000000000d');
+  perform tests.expect_error_state(format('select hide_post(%L)', v_post), '42501');
+  perform tests.expect_error_state(
+    $q$select hide_person('b0b00000-0000-4000-8000-00000000000b')$q$, '42501');
+
+  -- A target that is already gone is not an error.
+  perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
+  perform hide_post(gen_random_uuid());
+  perform hide_person(gen_random_uuid());
+
+  perform tests.as_owner();
+  raise notice 'PASS hides need a caller profile and ignore a gone target';
+end $$;
+
+do $$
+declare
+  v_post uuid;
   v_rows int;
 begin
   perform tests.as_owner();

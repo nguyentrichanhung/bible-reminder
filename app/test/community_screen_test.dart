@@ -384,6 +384,16 @@ void main() {
     expect(controller.state, CommunityState.member);
   });
 
+  testWidgets('a guest is offered no post menu', (tester) async {
+    api.feedPosts = [post('p1')];
+
+    await controller.start();
+    await show(tester);
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(find.byIcon(Icons.more_horiz), findsNothing);
+  });
+
   testWidgets('own post menu offers delete; others offer the two hides', (
     tester,
   ) async {

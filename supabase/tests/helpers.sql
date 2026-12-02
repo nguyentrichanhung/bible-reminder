@@ -24,6 +24,20 @@ begin
   perform set_config('role', 'authenticated', true);
 end $$;
 
+create function tests.expect_error_state(p_sql text, p_state text) returns void
+language plpgsql as $$
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    if sqlstate = p_state then
+      return;
+    end if;
+    raise exception 'expected SQLSTATE %, got % (%)', p_state, sqlstate, sqlerrm;
+  end;
+  raise exception 'expected SQLSTATE %, but "%" succeeded', p_state, p_sql;
+end $$;
+
 create function tests.expect_error(p_sql text, p_code text) returns void
 language plpgsql as $$
 begin

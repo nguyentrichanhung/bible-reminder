@@ -196,7 +196,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 ],
               ),
             ),
-            _menu(post),
+            // Only a member can hide anything; a guest gets a join tile
+            // instead of a menu that cannot work (R33).
+            if (_controller.state == CommunityState.member) _menu(post),
           ],
         ),
         const SizedBox(height: 12),
