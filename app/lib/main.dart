@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app_controller.dart';
+import 'community/community_config.dart';
+import 'community/unavailable_on_5xx_client.dart';
 import 'data/local_store.dart';
 import 'data/reminder_channel.dart';
 import 'data/usage_source_factory.dart';
@@ -15,7 +18,23 @@ import 'screens/today_screen.dart';
 import 'ui/editorial_theme.dart';
 import 'ui/strings.dart';
 
-Future<void> main() => startApp(LocalStore.open);
+Future<void> main() async {
+  final config = CommunityConfig.fromEnvironment();
+  if (config.isConfigured) {
+    try {
+      await Supabase.initialize(
+        url: config.url,
+        publishableKey: config.anonKey,
+        httpClient: UnavailableOn5xxClient(),
+      );
+    } catch (error) {
+      // Community is optional: a failed start leaves it off, and the rest of
+      // the app runs offline.
+      debugPrint('Community is unavailable: $error');
+    }
+  }
+  await startApp(LocalStore.open);
+}
 
 Future<void> startApp(Future<LocalStore> Function() openStore) async {
   WidgetsFlutterBinding.ensureInitialized();

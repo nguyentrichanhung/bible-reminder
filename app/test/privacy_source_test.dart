@@ -22,13 +22,22 @@ const _mainFile = 'lib/main.dart';
 const _permittedMainImport =
     "import 'package:supabase_flutter/supabase_flutter.dart';";
 
+/// The one `Supabase.initialize` argument name `lib/main.dart` may spell out:
+/// it must pass the guarded client, and `httpClient:` reads as `HttpClient` to
+/// a case-insensitive detector.
+const _permittedMainHttpClientArgument = 'httpClient:';
+
 /// Whether a network-detector match on [line] of [path] is allowed.
 bool networkAllowed(String path, String line) {
   final file = path.replaceAll(r'\', '/');
   if (file.startsWith(_communityDir)) return file != _pureApiFile;
   if (file != _mainFile) return false;
-  // Exempt the permitted import itself, not everything else on the line.
-  return !_networkUsage.hasMatch(line.replaceAll(_permittedMainImport, ''));
+  // Exempt the permitted import and argument name, not the whole line.
+  return !_networkUsage.hasMatch(
+    line
+        .replaceAll(_permittedMainImport, '')
+        .replaceAll(_permittedMainHttpClientArgument, ''),
+  );
 }
 
 Iterable<File> _libDartFiles() => Directory(
@@ -62,6 +71,11 @@ void main() {
         "import 'package:supabase_flutter/supabase_flutter.dart';";
     expect(networkAllowed(_mainFile, import), isTrue);
     expect(networkAllowed(_mainFile, '$import HttpClient()'), isFalse);
+    expect(
+      networkAllowed(_mainFile, 'httpClient: UnavailableOn5xxClient(),'),
+      isTrue,
+    );
+    expect(networkAllowed(_mainFile, 'httpClient: HttpClient(),'), isFalse);
     expect(
       networkAllowed(_mainFile, '// package:supabase_flutter/ HttpClient()'),
       isFalse,
