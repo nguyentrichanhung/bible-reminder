@@ -109,32 +109,53 @@ if ! grep -q 'name_locked' <<<"$blocked"; then
 fi
 echo "PASS set_profile waits for the row lock"
 
-# react must hold the post row before writing: a concurrent delete by the author waits for the
-# reaction to commit, then both succeed and the cascade removes the reaction.
+# react and the hides must hold the target row before writing: the concurrent delete waits
+# for them instead of racing them. Session 1 keeps its transaction open and commits only once
+# session 2 is seen blocked by it; the check then counts the rows that had to disappear.
 race_user=9ace0000-0000-4000-8000-000000000001
+hidee=9ace0000-0000-4000-8000-000000000004
+nohidee=9ace0000-0000-4000-8000-000000000005
 race_post=9ace0000-0000-4000-8000-000000000002
 race_post2=9ace0000-0000-4000-8000-000000000003
+hidden_post=9ace0000-0000-4000-8000-000000000006
+nohidden_post=9ace0000-0000-4000-8000-000000000007
 docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<SQL
-insert into auth.users (id, email) values ('$race_user', 'racer@example.com');
-insert into profiles (id, name, avatar) values ('$race_user', 'Racer', 0);
-insert into posts (id, author, code) values ('$race_post', '$race_user', 'painting:seed');
-insert into posts (id, author, code) values ('$race_post2', '$race_user', 'painting:sea');
+insert into auth.users (id, email) values
+  ('$race_user', 'racer@example.com'),
+  ('$hidee', 'hidee@example.com'),
+  ('$nohidee', 'nohidee@example.com');
+insert into profiles (id, name, avatar) values
+  ('$race_user', 'Racer', 0),
+  ('$hidee', 'Hidee', 1),
+  ('$nohidee', 'Nohidee', 2);
+insert into posts (id, author, code) values
+  ('$race_post', '$race_user', 'painting:seed'),
+  ('$race_post2', '$race_user', 'painting:sea'),
+  ('$hidden_post', '$race_user', 'painting:valley'),
+  ('$nohidden_post', '$race_user', 'set:peace');
+insert into post_hides (member, post) values ('$race_user', '$nohidden_post');
+insert into person_hides (member, hidden) values ('$race_user', '$nohidee');
 SQL
 
-# Usage: race <post> <kind as a SQL literal> <marker>. Session 1 holds a transaction open in
-# react and commits only after session 2's delete_post is blocked by it.
+# Usage: race <label> <session-1 sql> <session-2 sql> <session-2 user> <check sql>
+# The check must report the rows that had to disappear, as "x/y" expected to be 0/0.
+race_no=0
 race() {
-  local post=$1 kind=$2 marker=$3 reactor deleted left
+  local label=$1 first=$2 second=$3 second_user=$4 check=$5
+  local marker reactor output left
 
+  race_no=$((race_no + 1))
+  marker=/tmp/br-sql-race-lock-$race_no
   docker exec "$container" rm -f "$marker"
+
   docker exec -i "$container" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null <<SQL &
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"$race_user"}';
-select react('$post', $kind);
+$first;
 reset role;
 \! touch $marker
--- Commit only once the delete is actually blocked by this backend, 10 s at most.
+-- Commit only once session 2 is actually blocked by this backend, 10 s at most.
 do \$\$
 declare i int;
 begin
@@ -149,7 +170,7 @@ begin
     end if;
     perform pg_sleep(0.1);
   end loop;
-  raise exception 'the delete never waited on the reaction';
+  raise exception 'session 2 never waited for session 1';
 end \$\$;
 commit;
 SQL
@@ -160,46 +181,84 @@ SQL
     sleep 0.1
   done
   if ! docker exec "$container" test -f "$marker"; then
-    echo "the reaction on $post never started" >&2
+    echo "session 1 never started the $label race" >&2
     exit 1
   fi
 
-  deleted=$(docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tA 2>&1 <<SQL
+  output=$(docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tA 2>&1 <<SQL
 begin;
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"$race_user"}';
-select delete_post('$post');
+set local request.jwt.claims = '{"sub":"$second_user"}';
+$second;
 commit;
 SQL
   ) || true
   if ! wait "$reactor"; then
-    echo "react on $post failed; the delete never waited for it" >&2
+    echo "session 1 failed during the $label race; session 2 never waited for it" >&2
     exit 1
   fi
-  if grep -q ERROR <<<"$deleted"; then
-    echo "the delete of $post errored after waiting on react: $deleted" >&2
+  if grep -q ERROR <<<"$output"; then
+    echo "the $label second session errored after waiting: $output" >&2
     exit 1
   fi
 
-  left=$(docker exec -i "$container" psql -U postgres -d postgres -tA <<SQL
-select (select count(*) from posts where id = '$post')
-     || '/' || (select count(*) from reactions where post = '$post');
-SQL
-  )
+  left=$(docker exec -i "$container" psql -U postgres -d postgres -tA -c "$check")
   if [ "$left" != "0/0" ]; then
-    echo "the deleted post $post left $left post/reaction rows" >&2
+    echo "after the $label race $left rows were left" >&2
     exit 1
   fi
 }
 
-race "$race_post" "'amen'" /tmp/br-sql-react-lock
+race "react with a reaction" \
+  "select react('$race_post', 'amen')" \
+  "select delete_post('$race_post')" \
+  "$race_user" \
+  "select (select count(*) from posts where id = '$race_post')
+        || '/' || (select count(*) from reactions where post = '$race_post')"
 echo "PASS react waits for the post row lock"
 
 # The uncommitted reaction row blocks the cascade delete by itself, so the race above passes
-# with or without the post lock. This one writes no reaction, so only the post row lock can
-# hold the delete back: remove it and session 2 never waits.
-race "$race_post2" null /tmp/br-sql-noreact-lock
+# with or without the post lock. The no-op variants below write nothing, so only the row lock
+# can hold session 2 back: remove the lock and they stop waiting at once.
+race "react without a reaction" \
+  "select react('$race_post2', null)" \
+  "select delete_post('$race_post2')" \
+  "$race_user" \
+  "select (select count(*) from posts where id = '$race_post2')
+        || '/' || (select count(*) from reactions where post = '$race_post2')"
 echo "PASS react locks the post even when it writes nothing"
+
+race "hide post" \
+  "select hide_post('$hidden_post')" \
+  "select delete_post('$hidden_post')" \
+  "$race_user" \
+  "select (select count(*) from posts where id = '$hidden_post')
+        || '/' || (select count(*) from post_hides where post = '$hidden_post')"
+echo "PASS hide_post waits for the post row lock"
+
+race "hide post again" \
+  "select hide_post('$nohidden_post')" \
+  "select delete_post('$nohidden_post')" \
+  "$race_user" \
+  "select (select count(*) from posts where id = '$nohidden_post')
+        || '/' || (select count(*) from post_hides where post = '$nohidden_post')"
+echo "PASS hide_post locks the post even when it writes nothing"
+
+race "hide person" \
+  "select hide_person('$hidee')" \
+  "select delete_account()" \
+  "$hidee" \
+  "select (select count(*) from profiles where id = '$hidee')
+        || '/' || (select count(*) from person_hides where member = '$hidee' or hidden = '$hidee')"
+echo "PASS hide_person waits for the profile row lock"
+
+race "hide person again" \
+  "select hide_person('$nohidee')" \
+  "select delete_account()" \
+  "$nohidee" \
+  "select (select count(*) from profiles where id = '$nohidee')
+        || '/' || (select count(*) from person_hides where member = '$nohidee' or hidden = '$nohidee')"
+echo "PASS hide_person locks the profile even when it writes nothing"
 
 docker exec -i "$container" psql -U postgres -d postgres -q \
   -c "delete from auth.users where id = '$race_user'" >/dev/null
