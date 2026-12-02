@@ -64,13 +64,17 @@ the container when it ends.
    flutter run --dart-define-from-file=config/community.test.json
    ```
 
-6. **Make the first admin.** Sign in once in the app so the profile row exists.
-   Then, in the SQL editor of the project you signed in to, run:
+6. **Make the first admin.** In the app, sign in and finish the name and
+   picture screen (Join Community). Signing in alone does not create the
+   profile row. Then, in the SQL editor of the project you signed in to, run:
 
    ```sql
    update profiles set is_admin = true
    where id = (select id from auth.users where email = '<owner email>');
    ```
+
+   The editor must report `UPDATE 1`. `UPDATE 0` means the profile isn't
+   there yet, so finish the name screen first and run it again.
 
    `is_admin` is never writable from the app: the profile RPCs set the name and
    picture only, so this update is the only way in. The All posts row and the
