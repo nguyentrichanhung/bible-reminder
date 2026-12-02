@@ -194,7 +194,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           controller: controller,
           community: widget.community,
           onEditGoal: () => _push(GoalEditScreen(controller: controller)),
-          onSettings: () => _push(SettingsScreen(controller: controller)),
+          onSettings: () {
+            // Settings › Community loads only for a person who already has a
+            // session, so opening Settings without one makes no network call
+            // (R21).
+            if (widget.community.hasSession) startCommunity(widget.community);
+            _push(
+              SettingsScreen(
+                controller: controller,
+                community: widget.community,
+              ),
+            );
+          },
           onChooseApp: () => _push(ReaderEditScreen(controller: controller)),
           onOpenPainting: () => _openPainting(controller),
         ),

@@ -2,11 +2,14 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
+import '../community/community_controller.dart';
 import '../data/device_apps.dart';
 import '../domain/goal.dart';
 import '../domain/usage.dart';
 import '../ui/editorial_theme.dart';
 import '../ui/strings.dart';
+import 'hidden_people_screen.dart';
+import 'profile_screen.dart';
 import 'start_screen.dart';
 
 const _tileShape = BorderRadius.all(Radius.circular(8));
@@ -21,12 +24,17 @@ final _valueText = TypeStyles.body.copyWith(color: Palette.muted);
 /// The version comes from the build so no package lookup is needed.
 const _version = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
 
-/// Reading, reminder and about settings. Everything the Start steps asked for
-/// can be changed here.
+/// Reading, reminder, Community and about settings. Everything the Start steps
+/// asked for can be changed here.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.controller});
+  const SettingsScreen({
+    super.key,
+    required this.controller,
+    required this.community,
+  });
 
   final AppController controller;
+  final CommunityController community;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -34,18 +42,22 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _saving = false;
+  bool _deleting = false;
 
   AppController get _controller => widget.controller;
+  CommunityController get _community => widget.community;
 
   @override
   void initState() {
     super.initState();
     _controller.addListener(_changed);
+    _community.addListener(_changed);
   }
 
   @override
   void dispose() {
     _controller.removeListener(_changed);
+    _community.removeListener(_changed);
     super.dispose();
   }
 
@@ -112,6 +124,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
     minute: _controller.reminderMinutes % 60,
   ).format(context);
 
+  /// The local state is already signedOut, so a failing server call has
+  /// nothing left to retry (R21).
+  Future<void> _signOut() async {
+    try {
+      await _community.signOut();
+    } catch (_) {
+      // Nothing to report: the session is gone from this phone either way.
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    if (_deleting) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(S.deleteTitle),
+        content: const Text(S.deleteBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text(S.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Palette.ribbon),
+            child: const Text(S.deleteAccount),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _deleting = true);
+    try {
+      await _community.deleteAccount();
+    } catch (_) {
+      _report(S.cantReach);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
@@ -172,6 +225,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
+              if (_community.state == CommunityState.member)
+                _Group(
+                  title: S.community,
+                  rows: [
+                    _Row(
+                      label: S.nameAndPicture,
+                      value: _community.profile?.name,
+                      onTap: () => _open(ProfileScreen(controller: _community)),
+                    ),
+                    _Row(
+                      label: S.hiddenPeople,
+                      onTap: () =>
+                          _open(HiddenPeopleScreen(community: _community)),
+                    ),
+                    _Row(label: S.signOut, onTap: _signOut),
+                    _Row(
+                      label: S.deleteAccount,
+                      labelColor: Palette.ribbon,
+                      onTap: _deleting ? null : _deleteAccount,
+                      last: true,
+                    ),
+                  ],
+                ),
+              if (_community.profile?.isAdmin ?? false)
+                _Group(
+                  title: S.admin,
+                  rows: [
+                    _Row(
+                      label: S.allPosts,
+                      onTap: () => _open(const _AdminPostsPlaceholder()),
+                      last: true,
+                    ),
+                  ],
+                ),
               _Group(
                 title: S.about,
                 rows: [_Row(label: S.version, value: _version, last: true)],
@@ -182,6 +269,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+/// Task 11: AdminPostsScreen
+class _AdminPostsPlaceholder extends StatelessWidget {
+  const _AdminPostsPlaceholder();
+
+  @override
+  Widget build(BuildContext context) =>
+      Scaffold(backgroundColor: Palette.canvas, appBar: AppBar());
 }
 
 /// A mono header over one white tile of rows.
@@ -214,13 +310,14 @@ class _Group extends StatelessWidget {
 
 /// One 48dp row in a group: a label, an optional right-aligned value, and a
 /// rule below until the tile's last row. A row that leads somewhere is one
-/// button that announces its value.
+/// button that announces its value. [labelColor] marks a destructive row.
 class _Row extends StatelessWidget {
   const _Row({
     required this.label,
     this.value,
     this.trailing,
     this.onTap,
+    this.labelColor,
     this.last = false,
   });
 
@@ -228,6 +325,7 @@ class _Row extends StatelessWidget {
   final String? value;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final Color? labelColor;
   final bool last;
 
   @override
@@ -242,7 +340,14 @@ class _Row extends StatelessWidget {
             ),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: TypeStyles.body)),
+          Expanded(
+            child: Text(
+              label,
+              style: labelColor == null
+                  ? TypeStyles.body
+                  : TypeStyles.body.copyWith(color: labelColor),
+            ),
+          ),
           if (value != null) ...[
             const SizedBox(width: 12),
             Flexible(

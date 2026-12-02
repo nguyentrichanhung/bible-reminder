@@ -32,6 +32,10 @@ class CommunityController extends ChangeNotifier {
   CommunityState _state = CommunityState.loading;
   CommunityState get state => _state;
 
+  /// True when the phone already holds a session. Local only: it never asks
+  /// the server, so opening Settings adds no network call (R21).
+  bool get hasSession => _auth?.userId != null;
+
   Profile? _profile;
   Profile? get profile => _profile;
 
@@ -58,6 +62,7 @@ class CommunityController extends ChangeNotifier {
 
   StreamSubscription<String?>? _session;
   final _reacting = <String>{};
+  final _unhiding = <String>{};
   final _sharing = <String>{};
   bool _savingProfile = false;
   bool _deletingAccount = false;
@@ -320,6 +325,23 @@ class CommunityController extends ChangeNotifier {
     (post) => post.authorId == userId,
     () => _api!.hidePerson(userId),
   );
+
+  /// The people this account hid. Straight through; the screen owns the list.
+  Future<List<HiddenPerson>> hiddenPeople() async =>
+      await _api?.hiddenPeople() ?? const <HiddenPerson>[];
+
+  /// Unhides one person and then reloads the feed so their posts return. A
+  /// second call for the same person does nothing.
+  Future<void> unhidePerson(String userId) async {
+    final api = _api;
+    if (api == null || !_unhiding.add(userId)) return;
+    try {
+      await api.unhidePerson(userId);
+    } finally {
+      _unhiding.remove(userId);
+    }
+    await refresh();
+  }
 
   Future<void> deletePost(String postId) =>
       _remove((post) => post.id == postId, () => _api!.deletePost(postId));
