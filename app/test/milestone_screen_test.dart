@@ -84,6 +84,27 @@ void main() {
     expect(find.text(S.share), findsNothing);
   });
 
+  testWidgets('a share held for one account does not hold the next', (
+    tester,
+  ) async {
+    final controller = await member();
+    await show(tester, controller);
+    final hold = api.holdNext('createPost');
+    await tester.tap(find.text(S.share));
+    await tester.pump();
+
+    // Another account signs in while the first account's share is out.
+    auth.signedInAs('b');
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text(S.share));
+    await tester.pump();
+    expect(api.callsOf('createPost').map((c) => c.caller), ['me', 'b']);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('already posted milestone shows Shared disabled', (tester) async {
     final semantics = tester.ensureSemantics();
     final controller = await member(posted: {'painting:seed'});

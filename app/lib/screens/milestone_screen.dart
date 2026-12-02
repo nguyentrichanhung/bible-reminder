@@ -26,7 +26,11 @@ class MilestoneScreen extends StatefulWidget {
 }
 
 class _MilestoneScreenState extends State<MilestoneScreen> {
-  bool _sharing = false;
+  /// The account whose share is in flight, so the pill stays disabled for that
+  /// account only.
+  int? _sharingFor;
+
+  bool get _sharing => _sharingFor == widget.community.generation;
 
   @override
   void initState() {
@@ -46,11 +50,14 @@ class _MilestoneScreenState extends State<MilestoneScreen> {
 
   Future<void> _share() async {
     if (_sharing) return;
-    setState(() => _sharing = true);
+    final account = widget.community.generation;
+    setState(() => _sharingFor = account);
     try {
       await shareMilestone(context, widget.community, widget.code);
     } finally {
-      if (mounted) setState(() => _sharing = false);
+      if (mounted && _sharingFor == account) {
+        setState(() => _sharingFor = null);
+      }
     }
   }
 
