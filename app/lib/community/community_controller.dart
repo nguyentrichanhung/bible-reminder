@@ -57,6 +57,8 @@ class CommunityController extends ChangeNotifier {
   final _sharing = <String>{};
   bool _savingProfile = false;
   bool _deletingAccount = false;
+  bool _endingSession = false;
+  bool _sessionSignedOut = false;
   bool _disposed = false;
 
   /// Bumped whenever the session changes, so a load already in flight cannot
@@ -74,13 +76,14 @@ class CommunityController extends ChangeNotifier {
     _state = CommunityState.loading;
     _notify();
     final feed = ++_feed;
+    final account = _account;
     try {
       final page = await api.feed(limit: _pageSize);
       if (_gone(feed: feed)) return;
       _keep(page);
       await _loadAccount();
     } on CommunityException catch (error) {
-      if (_disposed) return;
+      if (_gone(account: account)) return;
       if (!await _lostSession(error)) _state = CommunityState.unavailable;
     }
     _notify();
@@ -90,13 +93,14 @@ class CommunityController extends ChangeNotifier {
     final api = _api;
     if (api == null) return;
     final feed = ++_feed;
+    final account = _account;
     try {
       final page = await api.feed(limit: _pageSize);
       if (_gone(feed: feed)) return;
       _keep(page);
       await _loadAccount();
     } on CommunityException catch (error) {
-      if (_disposed) return;
+      if (_gone(account: account)) return;
       if (!await _lostSession(error)) _state = CommunityState.unavailable;
     }
     _notify();
@@ -125,12 +129,22 @@ class CommunityController extends ChangeNotifier {
   Future<bool> signIn(SignInProvider provider) async {
     final api = _api;
     if (api == null) return false;
+    final bool signedIn;
     try {
-      if (!await _auth!.signIn(provider)) return false;
-      if (_disposed) return false;
-      await _loadAccount();
+      signedIn = await _auth!.signIn(provider);
     } on CommunityException catch (error) {
       if (_disposed) return false;
+      if (await _lostSession(error)) return false;
+      rethrow;
+    }
+    if (!signedIn || _disposed) return false;
+    _sessionSignedOut = false;
+    final account = _account;
+    try {
+      await _loadAccount();
+    } on CommunityException catch (error) {
+      // A session that changed while the profile loaded keeps its own state.
+      if (_gone(account: account)) return false;
       if (await _lostSession(error)) return false;
       rethrow;
     }
@@ -312,6 +326,9 @@ class CommunityController extends ChangeNotifier {
     }
   }
 
+  /// Loads the profile and the codes into locals, then publishes them, the
+  /// state and the codes together, but only while this is still the session
+  /// the load started for.
   Future<void> _loadAccount() async {
     final account = _account;
     if (_auth!.userId == null) {
@@ -319,17 +336,15 @@ class CommunityController extends ChangeNotifier {
       return;
     }
     final profile = await _api!.myProfile();
+    final codes = profile == null ? const <String>{} : await _api.myPostCodes();
     if (_gone(account: account)) return;
     _profile = profile;
-    _postedCodes.clear();
-    if (profile == null) {
-      _state = CommunityState.needsProfile;
-      return;
-    }
-    final codes = await _api.myPostCodes();
-    if (_gone(account: account)) return;
-    _postedCodes.addAll(codes);
-    _state = CommunityState.member;
+    _postedCodes
+      ..clear()
+      ..addAll(codes);
+    _state = profile == null
+        ? CommunityState.needsProfile
+        : CommunityState.member;
   }
 
   void _signedOut() {
@@ -340,16 +355,27 @@ class CommunityController extends ChangeNotifier {
   }
 
   /// The one path out of a session, used by the user, by a null auth event and
-  /// by any signedOut failure. A second call is a no-op, which is what stops
-  /// the sign-out below from recursing through the auth stream.
+  /// by any signedOut failure. It always clears the account, so every loss
+  /// leaves no data behind.
+  ///
+  /// [_endingSession] only stops a loss that lands while the sign-out below is
+  /// still awaited; the null that sign-out emits is delivered after it returns,
+  /// so [_sessionSignedOut] is what keeps that event from signing out again.
+  /// Neither flag survives a new session, and a sign-out that throws leaves
+  /// [_sessionSignedOut] false, so the next loss retries it.
   Future<void> _endSession() async {
-    if (_state == CommunityState.signedOut) return;
-    _signedOut();
-    _notify();
+    if (_endingSession) return;
+    _endingSession = true;
     try {
+      _signedOut();
+      _notify();
+      if (_sessionSignedOut) return;
       await _auth!.signOut();
+      _sessionSignedOut = true;
     } catch (_) {
-      // The session is gone either way; a failing sign-out must not block it.
+      // The local session is gone either way; the next loss retries.
+    } finally {
+      _endingSession = false;
     }
   }
 
@@ -366,10 +392,12 @@ class CommunityController extends ChangeNotifier {
       await _endSession();
       return;
     }
+    _sessionSignedOut = false;
+    final account = _account;
     try {
       await _loadAccount();
     } on CommunityException catch (error) {
-      if (_disposed) return;
+      if (_gone(account: account)) return;
       if (!await _lostSession(error)) _state = CommunityState.unavailable;
     }
     _notify();

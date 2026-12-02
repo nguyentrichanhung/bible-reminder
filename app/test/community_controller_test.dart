@@ -527,6 +527,106 @@ void main() {
     );
   });
 
+  test(
+    'codes that land after a null user do not publish the profile',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      api.postCodes = {'set:peace'};
+      final hold = api.holdNext('myPostCodes');
+      final controller = CommunityController(api: api, auth: auth);
+      addTearDown(controller.dispose);
+
+      final loading = controller.start();
+      await pumpEventQueue();
+      expect(api.count('myPostCodes'), 1);
+
+      auth.signedInAs(null);
+      await pumpEventQueue();
+      hold.complete();
+      await loading;
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(controller.profile, isNull);
+      expect(controller.postedCodes, isEmpty);
+    },
+  );
+
+  test('a stale load error leaves the new session alone', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final hold = api.holdNext('myProfile');
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+
+    final loading = controller.start();
+    await pumpEventQueue();
+    expect(api.count('myProfile'), 1);
+
+    // The session changes and its own load lands; the first one then fails.
+    auth.signedInAs('me');
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.member);
+    api.failures['myProfile'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    hold.complete();
+    await loading;
+
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Grace');
+  });
+
+  test(
+    'a signedOut signIn failure signs out even when already signed out',
+    () async {
+      api.feedPosts = [post('p1')];
+      final controller = await started();
+      expect(controller.state, CommunityState.signedOut);
+      auth.signInFailure = const CommunityException(CommunityFailure.signedOut);
+
+      expect(await controller.signIn(SignInProvider.google), isFalse);
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(auth.signOuts, 1);
+    },
+  );
+
+  test('a sign-out that fails is retried by the next session loss', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+    auth.signOutFailure = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    await controller.signOut();
+    expect(controller.state, CommunityState.signedOut);
+    expect(auth.signOuts, 1);
+
+    auth.signOutFailure = null;
+    await controller.signOut();
+    expect(auth.signOuts, 2);
+  });
+
+  test('a null event during the sign-out does not recurse', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+
+    auth.signedInAs(null);
+    await pumpEventQueue();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(auth.signOuts, 1);
+  });
+
   test('unconfigured controller ignores every action', () async {
     final controller = CommunityController.unconfigured();
     addTearDown(controller.dispose);
