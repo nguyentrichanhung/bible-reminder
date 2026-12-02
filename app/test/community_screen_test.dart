@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/community/community_api.dart';
+import 'package:bible_reminder/community/community_auth.dart';
 import 'package:bible_reminder/community/community_controller.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
@@ -128,6 +129,26 @@ void main() {
     expect(find.text('Other Reader'), findsOneWidget);
   });
 
+  testWidgets('the feed shows nothing below the title while the first page loads', (
+    tester,
+  ) async {
+    api.feedPosts = [post('p1')];
+    final hold = api.holdNext('feed');
+    final loading = controller.start();
+    await show(tester);
+
+    expect(controller.state, CommunityState.loading);
+    expect(find.text(S.tabs[3]), findsOneWidget);
+    expect(find.text(S.noPosts), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    hold.complete();
+    await loading;
+    await tester.pump();
+
+    expect(find.text('Other Reader'), findsOneWidget);
+  });
+
   testWidgets('unavailable shows one line and the other tabs still work', (
     tester,
   ) async {
@@ -240,6 +261,25 @@ void main() {
     expect(find.text(S.joinTitle), findsNWidgets(2));
     expect(api.count('react'), 0);
     expect(auth.signIns, isEmpty);
+  });
+
+  testWidgets('a join-tile pill signs in with its own provider', (tester) async {
+    auth.providers = const [SignInProvider.apple, SignInProvider.google];
+    api.profile = profile();
+    api.feedPosts = [post('p1')];
+
+    await controller.start();
+    await show(tester);
+    expect(find.text(S.continueApple), findsOneWidget);
+
+    await tester.tap(find.text(S.continueApple));
+    await tester.pumpAndSettle();
+
+    // No provider sheet: the pill's provider was used directly.
+    expect(auth.signIns, [SignInProvider.apple]);
+    expect(controller.state, CommunityState.member);
+    expect(find.text(S.joinTitle), findsNothing);
+    expect(find.text(S.continueGoogle), findsNothing);
   });
 
   testWidgets('own post menu offers delete; others offer the two hides', (
@@ -416,6 +456,24 @@ void main() {
     expect(controller.posts, hasLength(20));
   });
 
+  testWidgets('pulling down refreshes the feed from the top', (tester) async {
+    api.feedPosts = [post('p1')];
+    await controller.start();
+    await show(tester);
+    expect(api.count('feed'), 1);
+
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, 300),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(api.count('feed'), 2);
+    expect(api.callsOf('feed').last.args['before'], isNull);
+  });
+
   testWidgets('an unknown code from a newer app is not shown', (tester) async {
     api.feedPosts = [
       post('p1', name: 'Newer App', code: 'verse:1'),
@@ -485,7 +543,7 @@ void main() {
         tester.widget<Text>(find.text(S.communityUnavailable)).style?.color,
         Palette.muted,
       );
-      expect(find.text(S.noPosts), findsOneWidget);
+      expect(find.text(S.noPosts), findsNothing);
       final texts = tester
           .widgetList<Text>(find.byType(Text))
           .map((t) => t.data ?? '')

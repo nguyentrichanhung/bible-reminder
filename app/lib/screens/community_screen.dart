@@ -74,6 +74,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
       // A newer app can post a kind this build does not know.
       if (kind != null) posts.add((post, kind));
     }
+    final loaded =
+        state != CommunityState.loading &&
+        state != CommunityState.unavailable &&
+        state != CommunityState.unconfigured;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -88,7 +92,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             padding: const EdgeInsets.only(top: 16),
             child: _postTile(post, kind),
           ),
-        if (posts.isEmpty && state != CommunityState.unavailable)
+        if (posts.isEmpty && loaded)
           Padding(
             padding: const EdgeInsets.only(top: 16),
             child: Text(S.noPosts, style: _muted),
@@ -114,7 +118,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         for (final provider in _controller.providers) ...[
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: _join,
+            onPressed: () => _join(provider),
             child: Text(
               provider == SignInProvider.apple
                   ? S.continueApple
@@ -228,8 +232,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
     );
   }
 
-  Future<void> _join() async {
-    await ensureMember(context, _controller);
+  Future<void> _join(SignInProvider provider) async {
+    await ensureMember(context, _controller, provider: provider);
   }
 
   Future<void> _react(FeedPost post, Reaction kind) async {

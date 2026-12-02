@@ -8,18 +8,21 @@ import '../ui/strings.dart';
 import 'profile_screen.dart';
 
 /// True once the person is a member, signing in and creating a profile on the
-/// way there.
+/// way there. A [provider] signs in with that provider directly instead of
+/// asking in the provider sheet (R18).
 Future<bool> ensureMember(
   BuildContext context,
-  CommunityController controller,
-) async {
+  CommunityController controller, {
+  SignInProvider? provider,
+}) async {
   var state = controller.state;
   if (state == CommunityState.signedOut) {
-    final provider = await _chooseProvider(context, controller.providers);
-    if (provider == null) return false;
+    final choice =
+        provider ?? await _chooseProvider(context, controller.providers);
+    if (choice == null) return false;
     final bool signedIn;
     try {
-      signedIn = await controller.signIn(provider);
+      signedIn = await controller.signIn(choice);
     } on CommunityException {
       if (!context.mounted) return false;
       _report(context, S.signInFailed);
