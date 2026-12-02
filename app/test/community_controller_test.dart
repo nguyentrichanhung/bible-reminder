@@ -404,6 +404,32 @@ void main() {
     expect(auth.signOuts, 0);
   });
 
+  test('a guest start that hears null is not a lost session', () async {
+    api.feedPosts = [post('p1')];
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    final hold = api.holdNext('feed');
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+
+    final loading = controller.start();
+    await pumpEventQueue();
+    expect(api.count('feed'), 1);
+
+    // The SDK's first session event for a guest is a null (R24a).
+    auth.emitUserIdChange(null);
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.loading);
+
+    hold.complete();
+    await loading;
+
+    expect(api.count('feed'), 1);
+    expect(controller.state, CommunityState.unavailable);
+    expect(controller.generation, 0);
+  });
+
   test('a sign-out empties the feed before the reload lands', () async {
     api.feedPosts = [post('p1')];
     auth.userId = 'me';
