@@ -487,6 +487,7 @@ void main() {
       final controller = await started();
 
       // B's first page is on its way when C signs in.
+      api.feedPosts = [post('b1')];
       final holdB = api.holdNext('feed');
       api.profile = reader(id: 'b', name: 'Bob');
       auth.signedInAs('b');
@@ -500,7 +501,8 @@ void main() {
       expect(controller.profile?.name, 'Cara');
       expect(controller.posts.map((p) => p.id), ['c1']);
 
-      // B's late page never lands in C's feed (R26a).
+      // B's page arrives carrying B's rows, and never lands (R26a).
+      api.feedPosts = [post('b1')];
       holdB.complete();
       await pumpEventQueue();
       expect(controller.posts.map((p) => p.id), ['c1']);
