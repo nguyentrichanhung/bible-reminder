@@ -215,6 +215,12 @@ class SupabaseCommunityApi implements CommunityApi {
       throw const CommunityException(CommunityFailure.unavailable);
     } on TimeoutException {
       throw const CommunityException(CommunityFailure.unavailable);
+    } on AuthRetryableFetchException {
+      // The token refresh before the call could not reach the server.
+      throw const CommunityException(CommunityFailure.unavailable);
+    } on AuthException {
+      // The client aborts a call when its expired session can't be refreshed.
+      throw const CommunityException(CommunityFailure.signedOut);
     } catch (_) {
       // Anything else the client raises while reading a response, a JSON
       // decode for one, is likewise the server's answer and not a new failure.

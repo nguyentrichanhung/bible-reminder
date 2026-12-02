@@ -260,6 +260,17 @@ void main() {
         null,
       ),
       (PostgrestException(message: 'boom'), CommunityFailure.unknown, null),
+      // The client's token refresh before the call.
+      (
+        AuthRetryableFetchException(message: 'offline'),
+        CommunityFailure.unavailable,
+        null,
+      ),
+      (
+        AuthApiException('Invalid Refresh Token', statusCode: '400'),
+        CommunityFailure.signedOut,
+        null,
+      ),
       // A raw error from the client's own response decoding.
       (const FormatException('bad json'), CommunityFailure.unknown, null),
     ];
