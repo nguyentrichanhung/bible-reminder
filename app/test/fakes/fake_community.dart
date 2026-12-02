@@ -203,6 +203,9 @@ class FakeCommunityAuth implements CommunityAuth {
   CommunityException? signInFailure;
   CommunityException? signOutFailure;
 
+  /// When set, [signOut] waits for it before returning.
+  Completer<void>? holdSignOut;
+
   final signIns = <SignInProvider>[];
   int signOuts = 0;
 
@@ -224,6 +227,8 @@ class FakeCommunityAuth implements CommunityAuth {
   @override
   Future<void> signOut() async {
     signOuts++;
+    final hold = holdSignOut;
+    if (hold != null) await hold.future;
     final failure = signOutFailure;
     if (failure != null) throw failure;
     signedInAs(null);
@@ -233,4 +238,8 @@ class FakeCommunityAuth implements CommunityAuth {
     userId = id;
     _changes.add(id);
   }
+
+  /// Pushes a session event without touching [userId], the way a stale event
+  /// reaches the controller after a newer session exists.
+  void emitUserIdChange(String? id) => _changes.add(id);
 }

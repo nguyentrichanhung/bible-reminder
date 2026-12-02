@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bible_reminder/community/community_api.dart';
 import 'package:bible_reminder/community/community_auth.dart';
 import 'package:bible_reminder/community/community_controller.dart';
@@ -307,7 +309,7 @@ void main() {
     },
   );
 
-  test('a session change loads the profile, and losing it signs out', () async {
+  test('a session change loads the profile, and losing it clears it', () async {
     api.feedPosts = [post('p1')];
     final controller = await started();
     expect(controller.state, CommunityState.signedOut);
@@ -327,7 +329,7 @@ void main() {
     expect(controller.state, CommunityState.signedOut);
     expect(controller.profile, isNull);
     expect(controller.postedCodes, isEmpty);
-    expect(auth.signOuts, 1);
+    expect(auth.signOuts, 0);
   });
 
   test('deleteAccount calls the API once then signs out', () async {
@@ -396,7 +398,8 @@ void main() {
     final controller = await started();
     auth.signOutFailure = const CommunityException(CommunityFailure.signedOut);
 
-    await controller.signOut();
+    // The user's own sign-out is the one place the error surfaces.
+    await expectLater(controller.signOut(), throwsA(isA<CommunityException>()));
 
     expect(controller.state, CommunityState.signedOut);
     expect(controller.profile, isNull);
@@ -604,7 +607,7 @@ void main() {
       CommunityFailure.unavailable,
     );
 
-    await controller.signOut();
+    await expectLater(controller.signOut(), throwsA(isA<CommunityException>()));
     expect(controller.state, CommunityState.signedOut);
     expect(auth.signOuts, 1);
 
@@ -613,18 +616,183 @@ void main() {
     expect(auth.signOuts, 2);
   });
 
-  test('a null event during the sign-out does not recurse', () async {
+  test(
+    'a null event sent during the sign-out makes one sign-out call',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      expect(controller.state, CommunityState.member);
+
+      // The fake's signOut clears the user id and emits it, like Supabase does.
+      await controller.signOut();
+      await pumpEventQueue();
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(auth.signOuts, 1);
+    },
+  );
+
+  test(
+    'a stale null event leaves the current session; a real one clears it',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      expect(controller.state, CommunityState.member);
+
+      // The event belongs to an older session: auth still has this one.
+      auth.emitUserIdChange(null);
+      await pumpEventQueue();
+
+      expect(controller.state, CommunityState.member);
+      expect(controller.profile?.name, 'Grace');
+
+      // Now the session really is gone.
+      auth.userId = null;
+      auth.emitUserIdChange(null);
+      await pumpEventQueue();
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(controller.profile, isNull);
+      expect(controller.postedCodes, isEmpty);
+      expect(auth.signOuts, 0);
+    },
+  );
+
+  test(
+    'a stale signedOut error leaves the new session and signs nothing out',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final hold = api.holdNext('myProfile');
+      final controller = CommunityController(api: api, auth: auth);
+      addTearDown(controller.dispose);
+
+      final loading = controller.start();
+      await pumpEventQueue();
+      expect(api.count('myProfile'), 1);
+
+      // Re-signed in: a newer session replaced the one the call started for.
+      auth.signedInAs('me2');
+      await pumpEventQueue();
+      expect(controller.state, CommunityState.member);
+
+      api.failures['myProfile'] = const CommunityException(
+        CommunityFailure.signedOut,
+      );
+      hold.complete();
+      await loading;
+
+      expect(controller.state, CommunityState.member);
+      expect(controller.profile?.name, 'Grace');
+      expect(auth.signOuts, 0);
+    },
+  );
+
+  test(
+    'signIn waits for a pending sign-out and keeps the new profile',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      expect(controller.state, CommunityState.member);
+
+      final hold = auth.holdSignOut = Completer<void>();
+      final signingOut = controller.signOut();
+      await pumpEventQueue();
+      expect(controller.state, CommunityState.signedOut);
+
+      final signingIn = controller.signIn(SignInProvider.google);
+      await pumpEventQueue();
+      expect(auth.signIns, isEmpty);
+
+      hold.complete();
+      await signingOut;
+      expect(await signingIn, isTrue);
+
+      expect(controller.state, CommunityState.member);
+      expect(controller.profile?.name, 'Grace');
+    },
+  );
+
+  test(
+    'a failed sign-out is retried by the next loss, not by a null event',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      expect(controller.state, CommunityState.member);
+      auth.signOutFailure = const CommunityException(
+        CommunityFailure.unavailable,
+      );
+
+      await expectLater(
+        controller.signOut(),
+        throwsA(isA<CommunityException>()),
+      );
+      expect(auth.signOuts, 1);
+
+      auth.signOutFailure = null;
+      auth.userId = null;
+      auth.emitUserIdChange(null);
+      await pumpEventQueue();
+      expect(auth.signOuts, 1);
+
+      api.failures['createPost'] = const CommunityException(
+        CommunityFailure.signedOut,
+      );
+      await expectLater(
+        controller.share('set:peace'),
+        throwsA(isA<CommunityException>()),
+      );
+
+      expect(auth.signOuts, 2);
+    },
+  );
+
+  test(
+    'an auth change mid-request does not hide a first-page failure',
+    () async {
+      api.feedPosts = [post('p1')];
+      final hold = api.holdNext('feed');
+      final controller = CommunityController(api: api, auth: auth);
+      addTearDown(controller.dispose);
+
+      final loading = controller.start();
+      await pumpEventQueue();
+      auth.signedInAs('me');
+      await pumpEventQueue();
+      api.failures['feed'] = const CommunityException(
+        CommunityFailure.unavailable,
+      );
+      hold.complete();
+      await loading;
+
+      expect(controller.state, CommunityState.unavailable);
+      expect(controller.posts, isEmpty);
+    },
+  );
+
+  test('a user sign-out that throws ends signed out and rethrows', () async {
     api.feedPosts = [post('p1')];
     auth.userId = 'me';
     api.profile = reader();
     final controller = await started();
-    expect(controller.state, CommunityState.member);
+    auth.signOutFailure = const CommunityException(
+      CommunityFailure.unavailable,
+    );
 
-    auth.signedInAs(null);
-    await pumpEventQueue();
+    await expectLater(controller.signOut(), throwsA(isA<CommunityException>()));
 
     expect(controller.state, CommunityState.signedOut);
-    expect(auth.signOuts, 1);
+    expect(controller.profile, isNull);
+    expect(controller.postedCodes, isEmpty);
   });
 
   test('unconfigured controller ignores every action', () async {
