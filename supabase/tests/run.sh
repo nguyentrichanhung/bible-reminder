@@ -137,11 +137,14 @@ insert into post_hides (member, post) values ('$race_user', '$nohidden_post');
 insert into person_hides (member, hidden) values ('$race_user', '$nohidee');
 SQL
 
-# Usage: race <label> <session-1 sql> <session-2 sql> <session-2 user> <check sql>
+# Usage: race <label> <session-1 sql> <session-2 sql> <session-2 user> [<check sql>]
+#        [<session-1 user>] [<expected error in session 2>]
 # The check must report the rows that had to disappear, as "x/y" expected to be 0/0.
+# An expected error is for races where session 2 failing is the right outcome.
 race_no=0
 race() {
-  local label=$1 first=$2 second=$3 second_user=$4 check=$5
+  local label=$1 first=$2 second=$3 second_user=$4 check=${5:-} first_user=${6:-$race_user}
+  local second_error=${7:-}
   local marker reactor output left
 
   race_no=$((race_no + 1))
@@ -151,7 +154,7 @@ race() {
   docker exec -i "$container" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null <<SQL &
 begin;
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"$race_user"}';
+set local request.jwt.claims = '{"sub":"$first_user"}';
 $first;
 reset role;
 \! touch $marker
@@ -197,15 +200,22 @@ SQL
     echo "session 1 failed during the $label race; session 2 never waited for it" >&2
     exit 1
   fi
-  if grep -q ERROR <<<"$output"; then
+  if [ -n "$second_error" ]; then
+    if ! grep -q "$second_error" <<<"$output"; then
+      echo "the $label second session did not fail with $second_error: $output" >&2
+      exit 1
+    fi
+  elif grep -q ERROR <<<"$output"; then
     echo "the $label second session errored after waiting: $output" >&2
     exit 1
   fi
 
-  left=$(docker exec -i "$container" psql -U postgres -d postgres -tA -c "$check")
-  if [ "$left" != "0/0" ]; then
-    echo "after the $label race $left rows were left" >&2
-    exit 1
+  if [ -n "$check" ]; then
+    left=$(docker exec -i "$container" psql -U postgres -d postgres -tA -c "$check")
+    if [ "$left" != "0/0" ]; then
+      echo "after the $label race $left rows were left" >&2
+      exit 1
+    fi
   fi
 }
 
@@ -259,6 +269,32 @@ race "hide person again" \
   "select (select count(*) from profiles where id = '$nohidee')
         || '/' || (select count(*) from person_hides where member = '$nohidee' or hidden = '$nohidee')"
 echo "PASS hide_person locks the profile even when it writes nothing"
+
+# admin_reset_name must hold the profile row before writing: a set_profile that arrives during
+# the reset waits, then fails on the lock the reset just applied.
+name_admin=ad000000-0000-4000-8000-000000000001
+name_user=b1b10000-0000-4000-8000-000000000002
+docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<SQL
+insert into auth.users (id, email) values
+  ('$name_admin', 'name-admin@example.com'),
+  ('$name_user', 'name-user@example.com');
+insert into profiles (id, name, avatar, is_admin) values
+  ('$name_admin', 'Mod', 0, true),
+  ('$name_user', 'Namey', 1, false);
+SQL
+
+race "admin name reset" \
+  "select admin_reset_name('$name_user', true)" \
+  "select set_profile('Renamed', 0)" \
+  "$name_user" \
+  "select (select count(*) from profiles where id = '$name_user' and not name_locked)
+        || '/' || (select count(*) from profiles where id = '$name_user' and name not like 'Reader %')" \
+  "$name_admin" \
+  "name_locked"
+echo "PASS admin_reset_name waits for and applies the profile row lock"
+
+docker exec -i "$container" psql -U postgres -d postgres -q \
+  -c "delete from auth.users where id in ('$name_admin', '$name_user')" >/dev/null
 
 docker exec -i "$container" psql -U postgres -d postgres -q \
   -c "delete from auth.users where id = '$race_user'" >/dev/null
