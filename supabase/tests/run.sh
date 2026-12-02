@@ -47,4 +47,45 @@ for file in supabase/tests/*_test.sql; do
   apply "$file"
 done
 
+# set_profile must lock the row before reading name_locked/name_changed_at: a second
+# session that starts while the lock is held has to see the committed values.
+lock_user=a11ce000-0000-4000-8000-000000000001
+lock_marker=/tmp/br-sql-lock-held
+docker exec "$container" rm -f "$lock_marker"
+
+docker exec -i "$container" psql -U postgres -d postgres -q >/dev/null 2>&1 <<SQL &
+begin;
+update profiles set name_locked = true, name_changed_at = now() - interval '31 days'
+where id = '$lock_user';
+\! touch $lock_marker
+select pg_sleep(5);
+commit;
+SQL
+locker=$!
+
+for _ in $(seq 1 100); do
+  if docker exec "$container" test -f "$lock_marker"; then break; fi
+  sleep 0.1
+done
+if ! docker exec "$container" test -f "$lock_marker"; then
+  echo "the lock holder never started" >&2
+  exit 1
+fi
+
+blocked=$(docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tA 2>&1 <<SQL
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"$lock_user"}';
+select set_profile('Concurrent Rename', 1);
+commit;
+SQL
+) || true
+wait "$locker"
+
+if ! grep -q 'name_locked' <<<"$blocked"; then
+  echo "set_profile did not wait for the row lock: $blocked" >&2
+  exit 1
+fi
+echo "PASS set_profile waits for the row lock"
+
 echo "ALL SQL TESTS PASSED"

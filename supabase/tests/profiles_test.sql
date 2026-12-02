@@ -64,6 +64,24 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
+  perform tests.expect_error($q$select set_profile(E'\t\t', 0)$q$, 'name_length');
+  perform tests.expect_error(format('select set_profile(%L, 0)', chr(160) || chr(12288)), 'name_length');
+  perform tests.expect_error(format('select set_profile(%L, 0)', chr(133) || chr(1680)), 'name_length');
+  select * into v_row from set_profile(E'\tGrace' || chr(160), 2);
+  if v_row.name is distinct from 'Grace' or v_row.avatar is distinct from 2 then
+    raise exception 'trimmed to name "%" avatar %', v_row.name, v_row.avatar;
+  end if;
+  perform tests.as_owner();
+  raise notice 'PASS whitespace around a name is trimmed';
+end $$;
+
+do $$
+declare
+  v_row record;
+begin
+  update profiles set name_changed_at = now() - interval '31 days'
+  where id = 'a11ce000-0000-4000-8000-000000000001';
+  perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
   perform tests.expect_error($q$select set_profile('G', 0)$q$, 'name_length');
   perform tests.expect_error($q$select set_profile('   ', 0)$q$, 'name_length');
   perform tests.expect_error(format('select set_profile(%L, 0)', repeat('a', 25)), 'name_length');
@@ -88,10 +106,33 @@ end $$;
 
 do $$
 declare
+  v_row record;
+begin
+  perform tests.as_user('b0b00000-0000-4000-8000-000000000002');
+  select * into v_row from set_profile('Graceful', 1);
+  if v_row.name is distinct from 'Graceful' or v_row.avatar is distinct from 1 then
+    raise exception 'first set returned name "%" avatar %', v_row.name, v_row.avatar;
+  end if;
+  perform tests.as_owner();
+  insert into banned_terms (term) values ('grace');
+  perform tests.as_user('b0b00000-0000-4000-8000-000000000002');
+  select * into v_row from set_profile('Graceful', 4);
+  if v_row.name is distinct from 'Graceful' or v_row.avatar is distinct from 4 then
+    raise exception 'avatar-only save after the ban returned name "%" avatar %', v_row.name, v_row.avatar;
+  end if;
+  perform tests.expect_error($q$select set_profile('Graceful Grace', 2)$q$, 'name_not_allowed');
+  perform tests.as_owner();
+  delete from banned_terms where term = 'grace';
+  raise notice 'PASS banned terms only block a new name';
+end $$;
+
+do $$
+declare
   v_before timestamptz;
   v_after timestamptz;
   v_expected timestamptz;
   v_message text;
+  v_row record;
 begin
   update profiles set name = 'Grace M.', avatar = 3, name_changed_at = now(), name_locked = false
   where id = 'a11ce000-0000-4000-8000-000000000001';
@@ -124,7 +165,10 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform set_profile('Grace After Thirty', 4);
+  select * into v_row from set_profile('Grace After Thirty', 4);
+  if v_row.name is distinct from 'Grace After Thirty' or v_row.avatar is distinct from 4 then
+    raise exception 'rename returned name "%" avatar %', v_row.name, v_row.avatar;
+  end if;
   perform tests.as_owner();
   raise notice 'PASS names can change once per 30 days';
 end $$;

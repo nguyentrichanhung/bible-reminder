@@ -38,12 +38,17 @@ language sql stable security definer set search_path = public as $$
   where p.id = auth.uid()
 $$;
 
+create function public.trim_profile_name(p_name text) returns text
+language sql immutable as $$
+  select regexp_replace(p_name, '^[[:space:]\u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+|[[:space:]\u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+$', '', 'g')
+$$;
+
 create function public.set_profile(p_name text, p_avatar int)
 returns table(id uuid, name text, avatar int, is_admin bool, name_locked bool, name_changed_at timestamptz)
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
-  v_name text := btrim(p_name);
+  v_name text := public.trim_profile_name(p_name);
   v_norm text;
   v_old profiles;
   v_allowed timestamptz;
@@ -60,18 +65,19 @@ begin
     raise exception using errcode = 'P0001', message = 'name_length';
   end if;
 
-  -- Leet spellings fall out before the a-z filter, so the term check sees only letters.
-  v_norm := regexp_replace(translate(lower(v_name), '013457@$', 'oieastas'), '[^a-z]', '', 'g');
-  if exists (select 1 from banned_terms t where position(t.term in v_norm) > 0) then
-    raise exception using errcode = 'P0001', message = 'name_not_allowed';
-  end if;
+  -- Lock first: the lock flag and the cooldown must come from the committed row.
+  select * into v_old from profiles p where p.id = v_uid for update;
 
-  select * into v_old from profiles p where p.id = v_uid;
+  if found and v_old.name = v_name then
+    update profiles p set avatar = p_avatar::smallint where p.id = v_uid;
+  else
+    -- Leet spellings fall out before the a-z filter, so the term check sees only letters.
+    v_norm := regexp_replace(translate(lower(v_name), '013457@$', 'oieastas'), '[^a-z]', '', 'g');
+    if exists (select 1 from banned_terms t where position(t.term in v_norm) > 0) then
+      raise exception using errcode = 'P0001', message = 'name_not_allowed';
+    end if;
 
-  if found then
-    if v_old.name = v_name then
-      update profiles p set avatar = p_avatar::smallint where p.id = v_uid;
-    else
+    if found then
       if v_old.name_locked then
         raise exception using errcode = 'P0001', message = 'name_locked';
       end if;
@@ -80,11 +86,13 @@ begin
         raise exception using errcode = 'P0001',
           message = 'name_too_soon:' || to_char(v_allowed at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
       end if;
-      update profiles p set name = v_name, name_changed_at = now() where p.id = v_uid;
+      update profiles p
+      set name = v_name, avatar = p_avatar::smallint, name_changed_at = now()
+      where p.id = v_uid;
+    else
+      insert into profiles (id, name, avatar, name_changed_at)
+      values (v_uid, v_name, p_avatar::smallint, now());
     end if;
-  else
-    insert into profiles (id, name, avatar, name_changed_at)
-    values (v_uid, v_name, p_avatar::smallint, now());
   end if;
 
   return query
