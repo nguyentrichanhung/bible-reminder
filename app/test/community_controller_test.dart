@@ -820,6 +820,32 @@ void main() {
     expect(controller.hasMore, isFalse);
   });
 
+  test('a guest whose feed is refused is not a lost session', () async {
+    api.failures['feed'] = const CommunityException(CommunityFailure.signedOut);
+    final controller = await started();
+    await pumpEventQueue();
+
+    // One sign-out clears whatever the SDK holds; no reload loop follows.
+    expect(api.count('feed'), 1);
+    expect(auth.signOuts, 1);
+    expect(controller.state, CommunityState.signedOut);
+  });
+
+  test('a refused feed after a real loss reloads once', () async {
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    api.failures['feed'] = const CommunityException(CommunityFailure.signedOut);
+
+    await controller.refresh();
+    await pumpEventQueue();
+
+    // The member's loss reloads once; the refused guest reload stops there.
+    expect(auth.signOuts, 2);
+    expect(api.count('feed'), 3);
+    expect(controller.state, CommunityState.signedOut);
+  });
+
   test('a refresh during a page leaves paging open', () async {
     api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
     final controller = await started();

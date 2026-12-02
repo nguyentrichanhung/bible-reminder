@@ -893,10 +893,13 @@ class CommunityController extends ChangeNotifier {
   }) async {
     if (error.failure != CommunityFailure.signedOut) return false;
     if (_gone(account: account, user: user)) return true;
+    // A call made without a session still signs out whatever the SDK holds
+    // (R12a), but its reload would be refused the same way, so it stops here.
+    final hadSession = _sessionUserId != null || _auth?.userId != null;
     _clearSession();
     _notify();
     await _signOutQuietly();
-    await _reloadFeed();
+    if (hadSession) await _reloadFeed();
     return true;
   }
 
