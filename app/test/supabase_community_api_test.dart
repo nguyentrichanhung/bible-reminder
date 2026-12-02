@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bible_reminder/community/community_api.dart';
 import 'package:bible_reminder/community/supabase_community_api.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Every SQL parameter name the server accepts.
@@ -197,6 +198,49 @@ void main() {
         null,
       ),
       (const SocketException('offline'), CommunityFailure.unavailable, null),
+      // postgrest prefers the JSON `code` over the HTTP status and keeps the
+      // reason phrase in `details`, so a JSON 5xx must still be unavailable.
+      (
+        const PostgrestException(
+          message: 'upstream failed',
+          code: 'PGRST000',
+          details: 'Service Unavailable',
+        ),
+        CommunityFailure.unavailable,
+        null,
+      ),
+      (
+        const PostgrestException(
+          message: '<html>503 Service Unavailable</html>',
+          code: '503',
+          details: 'Service Unavailable',
+        ),
+        CommunityFailure.unavailable,
+        null,
+      ),
+      (
+        PostgrestException(message: 'Internal Server Error', code: 'PGRST000'),
+        CommunityFailure.unavailable,
+        null,
+      ),
+      (
+        PostgrestException(
+          message: 'database error',
+          code: 'XX000',
+          details: 'Bad Gateway',
+        ),
+        CommunityFailure.unavailable,
+        null,
+      ),
+      (ClientException('connection closed'), CommunityFailure.unavailable,
+          null),
+      (HttpException('connection closed'), CommunityFailure.unavailable,
+          null),
+      (
+        HandshakeException('bad certificate'),
+        CommunityFailure.unavailable,
+        null,
+      ),
       (PostgrestException(message: 'boom'), CommunityFailure.unknown, null),
     ];
 

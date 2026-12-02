@@ -41,6 +41,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   sqflite: ^2.4.6
   flutter_svg: ^2.5.1
+  http: ^1.6.0
   supabase_flutter: ^2.18.3
   google_sign_in: ^7.2.0
   sign_in_with_apple: ^8.2.0

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:http/http.dart' show ClientException;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../domain/milestones.dart';
@@ -28,6 +29,21 @@ const _reactionWire = <Reaction, String>{
   Reaction.amen: 'amen',
   Reaction.wellDone: 'well_done',
   Reaction.keepGoing: 'keep_going',
+};
+
+/// HTTP reason phrases that mean the server, not the request, failed.
+const _serverReasonPhrases = {
+  'internal server error',
+  'not implemented',
+  'bad gateway',
+  'service unavailable',
+  'gateway timeout',
+  'http version not supported',
+  'variant also negotiates',
+  'insufficient storage',
+  'loop detected',
+  'not extended',
+  'network authentication required',
 };
 
 class SupabaseCommunityApi implements CommunityApi {
@@ -177,7 +193,10 @@ class SupabaseCommunityApi implements CommunityApi {
       return await _rpc(fn, params);
     } on PostgrestException catch (error) {
       throw _failureOf(error);
-    } on SocketException {
+    } on ClientException {
+      throw const CommunityException(CommunityFailure.unavailable);
+    } on IOException {
+      // SocketException, HandshakeException and HttpException are all here.
       throw const CommunityException(CommunityFailure.unavailable);
     } on TimeoutException {
       throw const CommunityException(CommunityFailure.unavailable);
@@ -207,6 +226,16 @@ class SupabaseCommunityApi implements CommunityApi {
     }
     final status = int.tryParse(error.code ?? '');
     if (status != null && status >= 500 && status < 600) {
+      return const CommunityException(CommunityFailure.unavailable);
+    }
+    // postgrest prefers a JSON body's `code` over the HTTP status and keeps the
+    // status text in `details`, so a 5xx also shows up as a PGRST0xx database
+    // failure or as its reason phrase.
+    if ((error.code?.startsWith('PGRST0') ?? false) ||
+        (error.details is String &&
+            _serverReasonPhrases.contains(
+              (error.details as String).toLowerCase(),
+            ))) {
       return const CommunityException(CommunityFailure.unavailable);
     }
     return const CommunityException(CommunityFailure.unknown);
