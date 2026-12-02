@@ -1,0 +1,89 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../community/community_api.dart';
+import '../community/community_auth.dart';
+import '../community/community_controller.dart';
+import '../ui/editorial_theme.dart';
+import '../ui/strings.dart';
+import 'profile_screen.dart';
+
+/// True once the person is a member, signing in and creating a profile on the
+/// way there.
+Future<bool> ensureMember(
+  BuildContext context,
+  CommunityController controller,
+) async {
+  var state = controller.state;
+  if (state == CommunityState.signedOut) {
+    final provider = await _chooseProvider(context, controller.providers);
+    if (provider == null) return false;
+    final bool signedIn;
+    try {
+      signedIn = await controller.signIn(provider);
+    } on CommunityException {
+      if (!context.mounted) return false;
+      _report(context, S.signInFailed);
+      return false;
+    }
+    if (!signedIn) return false;
+    if (!context.mounted) return false;
+    state = controller.state;
+  }
+  if (state == CommunityState.needsProfile) {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ProfileScreen(controller: controller),
+      ),
+    );
+    return saved ?? false;
+  }
+  if (state == CommunityState.member) return true;
+  if (context.mounted) _report(context, S.communityUnavailable);
+  return false;
+}
+
+void _report(BuildContext context, String message) {
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+}
+
+Future<SignInProvider?> _chooseProvider(
+  BuildContext context,
+  List<SignInProvider> providers,
+) => showModalBottomSheet<SignInProvider>(
+  context: context,
+  backgroundColor: Palette.tile,
+  shape: const RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+  ),
+  builder: (context) => SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(S.joinTitle, style: TypeStyles.title),
+          const SizedBox(height: 8),
+          Text(
+            S.joinBody,
+            style: TypeStyles.body.copyWith(color: Palette.muted),
+          ),
+          const SizedBox(height: 24),
+          for (final provider in providers) ...[
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(provider),
+              child: Text(
+                provider == SignInProvider.apple
+                    ? S.continueApple
+                    : S.continueGoogle,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    ),
+  ),
+);

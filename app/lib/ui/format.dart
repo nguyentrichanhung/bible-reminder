@@ -1,3 +1,5 @@
+import 'strings.dart';
+
 const _months = [
   'January',
   'February',
@@ -30,6 +32,16 @@ String formatDuration(int seconds) {
   final minutes = totalMinutes % 60;
   if (hours == 0) return '$totalMinutes min';
   return minutes == 0 ? '$hours h' : '$hours h $minutes min';
+}
+
+/// `just now`, `14 min ago`, `2 h ago`, `3 d ago`, then the date.
+String relativeTime(DateTime then, DateTime now) {
+  final elapsed = now.difference(then);
+  if (elapsed.inMinutes < 1) return S.justNow;
+  if (elapsed.inMinutes < 60) return S.minAgo(elapsed.inMinutes);
+  if (elapsed.inHours < 24) return S.hoursAgo(elapsed.inHours);
+  if (elapsed.inDays < 7) return S.daysAgo(elapsed.inDays);
+  return monthDay(then);
 }
 
 String longDate(DateTime d) =>

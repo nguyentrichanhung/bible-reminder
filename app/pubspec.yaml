@@ -76,6 +76,7 @@ flutter:
 
   assets:
     - assets/paintings/
+    - assets/avatars/
 
   fonts:
     - family: Newsreader

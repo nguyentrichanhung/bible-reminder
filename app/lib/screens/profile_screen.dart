@@ -1,0 +1,177 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../community/community_api.dart';
+import '../community/community_controller.dart';
+import '../ui/editorial_theme.dart';
+import '../ui/format.dart';
+import '../ui/strings.dart';
+import '../ui/widgets/avatar.dart';
+
+const _minName = 2, _maxName = 24;
+
+/// Creates the Community profile, or edits the signed-in one.
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key, required this.controller});
+
+  final CommunityController controller;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late final TextEditingController _name;
+  late int _avatar;
+  late bool _locked;
+  String? _error;
+  bool _saving = false;
+
+  bool get _editing => widget.controller.profile != null;
+
+  /// The server's limit counts code points of the trimmed name, as does the
+  /// counter.
+  String get _trimmed => _name.text.trim();
+  int get _count => _trimmed.runes.length;
+  bool get _valid => _count >= _minName && _count <= _maxName;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = widget.controller.profile;
+    _name = TextEditingController(text: profile?.name ?? '');
+    _avatar = profile?.avatar ?? 0;
+    _locked = profile?.nameLocked ?? false;
+    if (_locked) _error = S.nameLocked;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving || !_valid) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.saveProfile(name: _trimmed, avatar: _avatar);
+      if (mounted) Navigator.of(context).pop(true);
+    } on CommunityException catch (error) {
+      if (!mounted) return;
+      final inline = switch (error.failure) {
+        CommunityFailure.nameNotAllowed => S.nameNotAllowed,
+        CommunityFailure.nameTooSoon when error.retryAt != null =>
+          S.nameTooSoon(monthDay(error.retryAt!)),
+        CommunityFailure.nameLocked => S.nameLocked,
+        _ => null,
+      };
+      setState(() {
+        _saving = false;
+        // A locked name still allows a picture-only save, which has to send
+        // the stored name back unchanged.
+        if (error.failure == CommunityFailure.nameLocked) {
+          _locked = true;
+          final stored = widget.controller.profile?.name;
+          if (stored != null) _name.text = stored;
+        }
+        _error = inline;
+      });
+      if (inline == null) _report(S.cantReach);
+    }
+  }
+
+  void _report(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _select(int index) => setState(() => _avatar = index);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Palette.canvas,
+      appBar: AppBar(),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(S.profileTitle, style: TypeStyles.title),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _name,
+                readOnly: _locked,
+                style: TypeStyles.body,
+                onChanged: (_) => setState(() => _error = null),
+                decoration: InputDecoration(
+                  labelText: S.displayName,
+                  labelStyle: TypeStyles.label,
+                  helperText: S.nameHelp,
+                  helperMaxLines: 3,
+                  errorText: _error,
+                  errorMaxLines: 3,
+                  counterText: S.nameCounter(_count),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(S.picture, style: TypeStyles.meta),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 0; i < Avatar.count; i++) _picture(i),
+                ],
+              ),
+              const SizedBox(height: 32),
+              FilledButton(
+                onPressed: _valid && !_saving ? _save : null,
+                child: Text(_editing ? S.save : S.join),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _picture(int index) {
+    final selected = index == _avatar;
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: S.avatarLabel(index),
+      onTap: () => _select(index),
+      child: ExcludeSemantics(
+        child: SizedBox.square(
+          dimension: 48,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => _select(index),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected ? Palette.ink : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+                child: Avatar(index: index, size: 36),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

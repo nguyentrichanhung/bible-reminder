@@ -76,6 +76,66 @@ abstract final class S {
       version = 'Version';
   static const notificationsOff =
       'Notifications are off for Bible Reminder. Turn them on in system settings.';
+  // Community
+  static const communityUnavailable = 'Community is unavailable right now';
+  static const cantReach = "Couldn't reach Community. Try again.";
+  static const signInFailed = "Couldn't sign in. Try again.";
+  static const joinTitle = 'Share your paintings and milestones';
+  static const joinBody = 'Your minutes and goal stay private.';
+  static const continueGoogle = 'Continue with Google',
+      continueApple = 'Continue with Apple';
+  static const profileTitle = 'How should others see you?';
+  static const displayName = 'Display name',
+      picture = 'Picture',
+      join = 'Join Community';
+  static const nameHelp =
+      '2–24 characters. Your Google name is never shown.';
+  static const nameNotAllowed = "This name isn't allowed. Try another.";
+  static String nameTooSoon(String date) =>
+      'You can change your name again on $date';
+  static const nameLocked = "This name can't be changed";
+  static String avatarLabel(int i) => 'Picture ${i + 1}';
+  static String nameCounter(int n) => '$n/24';
+  static const kindPainting = 'completed a painting',
+      kindSet = 'completed a set',
+      kindMilestone = 'reached a milestone';
+  static const reactions = ['Amen', 'Well done', 'Keep going'];
+  static String reactionCount(String label, int n) =>
+      n == 0 ? label : '$label $n';
+  static const hidePost = 'Hide this post', deletePost = 'Delete post';
+  static String hidePerson(String name) => 'Hide posts from $name';
+  static const share = 'Share', shared = 'Shared';
+  static const justNow = 'just now';
+  static String minAgo(int n) => '$n min ago';
+  static String hoursAgo(int n) => '$n h ago';
+  static String daysAgo(int n) => '$n d ago';
+  // Settings › Community and Admin
+  static const community = 'Community',
+      nameAndPicture = 'Name and picture',
+      hiddenPeople = 'Hidden people',
+      noHiddenPeople = 'No one is hidden',
+      unhide = 'Unhide',
+      signOut = 'Sign out',
+      deleteAccount = 'Delete account',
+      cancel = 'Cancel';
+  static const deleteTitle = 'Delete your Community account?';
+  static const deleteBody =
+      'Your name, picture, posts and reactions are removed from our server within 30 days. Your goal, minutes and paintings stay on this phone.';
+  static const admin = 'Admin',
+      allPosts = 'All posts',
+      newest = 'Newest',
+      mostHidden = 'Most hidden';
+  static String hiddenBy(int n) =>
+      n == 1 ? 'Hidden by 1 person' : 'Hidden by $n people';
+  static const visible = 'Visible',
+      hiddenState = 'Hidden',
+      hide = 'Hide',
+      delete = 'Delete',
+      resetName = 'Reset name',
+      lockName = 'Lock name';
+  static const lockConfirm =
+      "Lock this name? The person won't be able to change it again.";
+  static const deletePostConfirm = 'Delete this post for everyone?';
   // Errors and placeholders
   static const cantOpenData = "Can't open the data on this phone";
   static const cantOpenSettings = "Can't open Settings";
