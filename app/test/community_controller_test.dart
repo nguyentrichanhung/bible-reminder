@@ -432,6 +432,116 @@ void main() {
     expect(controller.posts, hasLength(1));
   });
 
+  test(
+    'a profile save that lands after a sign-out publishes nothing',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      final hold = api.holdNext('setProfile');
+
+      final saving = controller.saveProfile(name: 'New', avatar: 3);
+      await pumpEventQueue();
+      auth.signedInAs(null);
+      await pumpEventQueue();
+      hold.complete();
+      await saving;
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(controller.profile, isNull);
+    },
+  );
+
+  test(
+    'a profile save cannot publish into the account that replaced it',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      final hold = api.holdNext('setProfile');
+
+      final saving = controller.saveProfile(name: 'New', avatar: 3);
+      await pumpEventQueue();
+      api.profile = reader(id: 'other', name: 'Ruth');
+      auth.signedInAs('other');
+      await pumpEventQueue();
+      hold.complete();
+      await saving;
+
+      expect(controller.state, CommunityState.member);
+      expect(controller.profile?.name, 'Ruth');
+    },
+  );
+
+  test(
+    'a share that lands after an account change is not marked Shared',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      final hold = api.holdNext('createPost');
+
+      final sharing = controller.share('set:light');
+      await pumpEventQueue();
+      api.profile = reader(id: 'other', name: 'Ruth');
+      auth.signedInAs('other');
+      await pumpEventQueue();
+      hold.complete();
+      await sharing;
+
+      expect(controller.postedCodes, isNot(contains('set:light')));
+    },
+  );
+
+  test(
+    'a deletion that lands after an account change leaves it signed in',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+      final hold = api.holdNext('deleteAccount');
+
+      final deleting = controller.deleteAccount();
+      await pumpEventQueue();
+      api.profile = reader(id: 'other', name: 'Ruth');
+      auth.signedInAs('other');
+      await pumpEventQueue();
+      hold.complete();
+      await deleting;
+
+      expect(controller.state, CommunityState.member);
+      expect(auth.signOuts, 0);
+    },
+  );
+
+  test('a react that fails after an account change leaves the new feed', () async {
+    api.feedPosts = [post('p1', amen: 5)];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    final hold = api.holdNext('react');
+
+    final reacting = controller.react('p1', Reaction.amen);
+    await pumpEventQueue();
+    api.feedPosts = [post('p1', amen: 9)];
+    api.profile = reader(id: 'other', name: 'Ruth');
+    auth.signedInAs('other');
+    await pumpEventQueue();
+    api.failures['react'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    hold.complete();
+    await expectLater(reacting, throwsA(isA<CommunityException>()));
+
+    // The old account's counts are not put back over the feed (they become the
+    // replaced account's own numbers once R26 reloads it).
+    expect(controller.posts.single.counts[Reaction.amen], greaterThan(5));
+  });
+
   test('a late profile load cannot revive a signed-out session', () async {
     api.feedPosts = [post('p1')];
     auth.userId = 'me';

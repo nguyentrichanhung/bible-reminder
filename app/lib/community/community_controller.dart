@@ -286,7 +286,7 @@ class CommunityController extends ChangeNotifier {
     final account = _account;
     try {
       final profile = await api.setProfile(name: name, avatar: avatar);
-      if (_disposed) return;
+      if (_gone(account: account)) return;
       _profile = profile;
       _state = CommunityState.member;
       _notify();
@@ -317,9 +317,12 @@ class CommunityController extends ChangeNotifier {
         await api.react(postId, next);
       } on CommunityException catch (error) {
         if (_disposed) return;
-        _restoreReaction(post);
-        _notify();
-        await _lostSession(account, error);
+        // Only the account that started the reaction puts its post back (R27).
+        final lost = await _lostSession(account, error);
+        if (!lost && !_gone(account: account)) {
+          _restoreReaction(post);
+          _notify();
+        }
         rethrow;
       }
     } finally {
@@ -391,12 +394,13 @@ class CommunityController extends ChangeNotifier {
     final account = _account;
     try {
       await api.createPost(code);
-      if (_disposed) return;
+      if (_gone(account: account)) return;
       _postedCodes.add(code);
       _notify();
     } on CommunityException catch (error) {
       if (_disposed) return;
       if (error.failure == CommunityFailure.alreadyPosted) {
+        if (_gone(account: account)) return;
         _postedCodes.add(code);
         _notify();
         return;
@@ -422,7 +426,7 @@ class CommunityController extends ChangeNotifier {
     final account = _account;
     try {
       await api.deleteAccount();
-      if (_disposed) return;
+      if (_gone(account: account)) return;
       _clearSession();
       _notify();
       await _signOutQuietly();
@@ -536,9 +540,12 @@ class CommunityController extends ChangeNotifier {
       await call();
     } on CommunityException catch (error) {
       if (_disposed) return;
-      _putBack(removed);
-      _notify();
-      await _lostSession(account, error);
+      final lost = await _lostSession(account, error);
+      // Only the account that started the removal puts its rows back (R27).
+      if (!lost && !_gone(account: account)) {
+        _putBack(removed);
+        _notify();
+      }
       rethrow;
     }
   }
