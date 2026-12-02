@@ -180,8 +180,10 @@ begin
 
   -- A caller with no profile cannot hide anything. The code is the SQLSTATE
   -- the app maps to signedOut, so a vanished profile ends the session rather
-  -- than pretending the hide worked (R33).
-  if not exists (select 1 from profiles p where p.id = v_uid) then
+  -- than pretending the hide worked (R33). The lock waits for a concurrent
+  -- deletion of the caller, so the hide cannot outlive its member (R33a).
+  perform 1 from profiles p where p.id = v_uid for key share;
+  if not found then
     raise exception 'profile_required' using errcode = 'insufficient_privilege';
   end if;
 
@@ -208,7 +210,9 @@ begin
     raise exception 'not_signed_in';
   end if;
 
-  if not exists (select 1 from profiles p where p.id = v_uid) then
+  -- The caller's own profile is locked as well, like the target below (R33a).
+  perform 1 from profiles p where p.id = v_uid for key share;
+  if not found then
     raise exception 'profile_required' using errcode = 'insufficient_privilege';
   end if;
 

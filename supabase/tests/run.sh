@@ -119,6 +119,8 @@ race_post=9ace0000-0000-4000-8000-000000000002
 race_post2=9ace0000-0000-4000-8000-000000000003
 hidden_post=9ace0000-0000-4000-8000-000000000006
 nohidden_post=9ace0000-0000-4000-8000-000000000007
+missing_post=9ace0000-0000-4000-8000-00000000fffd
+missing_user=9ace0000-0000-4000-8000-00000000fffe
 docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<SQL
 insert into auth.users (id, email) values
   ('$race_user', 'racer@example.com'),
@@ -269,6 +271,37 @@ race "hide person again" \
   "select (select count(*) from profiles where id = '$nohidee')
         || '/' || (select count(*) from person_hides where member = '$nohidee' or hidden = '$nohidee')"
 echo "PASS hide_person locks the profile even when it writes nothing"
+
+# The hides must also hold the caller's own profile: these calls write nothing and lock no target,
+# so only that lock can hold a concurrent deletion of the caller's account back (R33a).
+caller_post=9ace0000-0000-4000-8000-00000000a001
+caller_person=9ace0000-0000-4000-8000-00000000a002
+docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<SQL
+insert into auth.users (id, email) values
+  ('$caller_post', 'caller-post@example.com'),
+  ('$caller_person', 'caller-person@example.com');
+insert into profiles (id, name, avatar) values
+  ('$caller_post', 'Caller Post', 0),
+  ('$caller_person', 'Caller Person', 1);
+SQL
+
+race "hide post as a member being deleted" \
+  "select hide_post('$missing_post')" \
+  "select delete_account()" \
+  "$caller_post" \
+  "select (select count(*) from profiles where id = '$caller_post')
+        || '/' || (select count(*) from post_hides where member = '$caller_post')" \
+  "$caller_post"
+echo "PASS hide_post locks the caller's profile"
+
+race "hide person as a member being deleted" \
+  "select hide_person('$missing_user')" \
+  "select delete_account()" \
+  "$caller_person" \
+  "select (select count(*) from profiles where id = '$caller_person')
+        || '/' || (select count(*) from person_hides where member = '$caller_person')" \
+  "$caller_person"
+echo "PASS hide_person locks the caller's profile"
 
 # admin_reset_name must hold the profile row before writing: a set_profile that arrives during
 # the reset waits, then fails on the lock the reset just applied.
