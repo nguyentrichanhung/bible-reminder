@@ -97,7 +97,9 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
       _deleted = 0;
     });
     return _serial(() async {
-      if (!mounted || generation != _generation) return;
+      // A page queued behind a failed one is dropped once this screen is
+      // leaving with it (item 7).
+      if (!mounted || _leaving || generation != _generation) return;
       final List<AdminPost> page;
       try {
         page = await widget.community.adminPosts(sort: _sort);
@@ -133,7 +135,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     final generation = _generation;
     setState(() => _loadingMore = true);
     return _serial(() async {
-      if (!mounted || generation != _generation) return;
+      if (!mounted || _leaving || generation != _generation) return;
       final List<AdminPost> page;
       try {
         // The offset is read here, after any delete already queued, so a

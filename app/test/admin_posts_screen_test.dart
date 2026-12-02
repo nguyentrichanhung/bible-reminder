@@ -373,6 +373,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AdminPostsScreen), findsNothing);
+    // The page queued by the sort switch never runs for the leaving screen.
+    expect(api.count('adminPosts'), 2);
   });
 
   testWidgets('paging continues from the offset left after a delete', (
