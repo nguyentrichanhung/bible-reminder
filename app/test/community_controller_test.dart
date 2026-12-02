@@ -94,6 +94,34 @@ void main() {
   });
 
   test(
+    'an unknown account failure during start leaves the state settled',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      api.failNext(
+        'myProfile',
+        const CommunityException(CommunityFailure.unknown),
+      );
+      final controller = CommunityController(api: api, auth: auth);
+      addTearDown(controller.dispose);
+
+      await controller.start();
+
+      expect(controller.state, CommunityState.unavailable);
+
+      // The memoized first page is done, so a second start neither refetches
+      // nor throws, and a refresh recovers.
+      await controller.start();
+      expect(api.count('feed'), 1);
+
+      await controller.refresh();
+
+      expect(controller.state, CommunityState.member);
+    },
+  );
+
+  test(
     'an unexpected first-page error leaves the controller unavailable',
     () async {
       api.feedPosts = [post('p1')];

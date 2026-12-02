@@ -53,43 +53,55 @@ class SupabaseCommunityApi implements CommunityApi {
 
   @override
   Future<List<FeedPost>> feed({FeedCursor? before, int limit = 20}) async {
-    final rows =
-        await _call('feed', {
-              'p_before_created': before?.createdAt.toIso8601String(),
-              'p_before_id': before?.id,
-              'p_limit': limit,
-            })
-            as List;
-    final posts = <FeedPost>[];
-    for (final row in rows.cast<Map<String, dynamic>>()) {
-      // A newer app may post a code this build cannot describe; drop it.
-      try {
-        kindOf(row['code'] as String);
-      } on ArgumentError {
-        continue;
+    final data = await _call('feed', {
+      'p_before_created': before?.createdAt.toIso8601String(),
+      'p_before_id': before?.id,
+      'p_limit': limit,
+    });
+    return _decode(() {
+      final posts = <FeedPost>[];
+      for (final row in (data as List).cast<Map<String, dynamic>>()) {
+        // A newer app may post a code this build cannot describe; drop it.
+        try {
+          kindOf(row['code'] as String);
+        } on ArgumentError {
+          continue;
+        }
+        posts.add(_postOf(row));
       }
-      posts.add(_postOf(row));
-    }
-    return posts;
+      return posts;
+    });
   }
 
   @override
   Future<Profile?> myProfile() async {
-    final rows = await _call('my_profile', {}) as List;
-    if (rows.isEmpty) return null;
-    return _profileOf(rows.first as Map<String, dynamic>);
+    final data = await _call('my_profile', {});
+    return _decode(() {
+      final rows = data as List;
+      if (rows.isEmpty) return null;
+      return _profileOf(rows.first as Map<String, dynamic>);
+    });
   }
 
   @override
-  Future<Profile> setProfile({required String name, required int avatar}) async {
-    final rows =
-        await _call('set_profile', {'p_name': name, 'p_avatar': avatar}) as List;
-    return _profileOf(rows.first as Map<String, dynamic>);
+  Future<Profile> setProfile({
+    required String name,
+    required int avatar,
+  }) async {
+    final data = await _call('set_profile', {
+      'p_name': name,
+      'p_avatar': avatar,
+    });
+    return _decode(
+      () => _profileOf((data as List).first as Map<String, dynamic>),
+    );
   }
 
   @override
-  Future<Set<String>> myPostCodes() async =>
-      (await _call('my_post_codes', {}) as List).cast<String>().toSet();
+  Future<Set<String>> myPostCodes() async {
+    final data = await _call('my_post_codes', {});
+    return _decode(() => (data as List).cast<String>().toSet());
+  }
 
   @override
   Future<void> createPost(String code) async {
@@ -126,15 +138,17 @@ class SupabaseCommunityApi implements CommunityApi {
 
   @override
   Future<List<HiddenPerson>> hiddenPeople() async {
-    final rows = await _call('hidden_people', {}) as List;
-    return [
-      for (final row in rows.cast<Map<String, dynamic>>())
-        HiddenPerson(
-          id: row['id'] as String,
-          name: row['name'] as String,
-          avatar: row['avatar'] as int,
-        ),
-    ];
+    final data = await _call('hidden_people', {});
+    return _decode(
+      () => [
+        for (final row in (data as List).cast<Map<String, dynamic>>())
+          HiddenPerson(
+            id: row['id'] as String,
+            name: row['name'] as String,
+            avatar: row['avatar'] as int,
+          ),
+      ],
+    );
   }
 
   @override
@@ -148,26 +162,26 @@ class SupabaseCommunityApi implements CommunityApi {
     int offset = 0,
     int limit = 50,
   }) async {
-    final rows =
-        await _call('admin_posts', {
-              'p_sort': sort == AdminSort.newest ? 'newest' : 'most_hidden',
-              'p_offset': offset,
-              'p_limit': limit,
-            })
-            as List;
-    return [
-      for (final row in rows.cast<Map<String, dynamic>>())
-        AdminPost(
-          id: row['id'] as String,
-          authorId: row['author'] as String,
-          authorName: row['author_name'] as String,
-          code: row['code'] as String,
-          createdAt: DateTime.parse(row['created_at'] as String),
-          hiddenByAdmin: row['hidden_by_admin'] as bool,
-          hiddenBy: row['hidden_by'] as int,
-          authorNameLocked: row['author_name_locked'] as bool,
-        ),
-    ];
+    final data = await _call('admin_posts', {
+      'p_sort': sort == AdminSort.newest ? 'newest' : 'most_hidden',
+      'p_offset': offset,
+      'p_limit': limit,
+    });
+    return _decode(
+      () => [
+        for (final row in (data as List).cast<Map<String, dynamic>>())
+          AdminPost(
+            id: row['id'] as String,
+            authorId: row['author'] as String,
+            authorName: row['author_name'] as String,
+            code: row['code'] as String,
+            createdAt: DateTime.parse(row['created_at'] as String),
+            hiddenByAdmin: row['hidden_by_admin'] as bool,
+            hiddenBy: row['hidden_by'] as int,
+            authorNameLocked: row['author_name_locked'] as bool,
+          ),
+      ],
+    );
   }
 
   @override
@@ -181,12 +195,13 @@ class SupabaseCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<String> adminResetName(String userId, {required bool lock}) async =>
-      await _call('admin_reset_name', {
-        'p_user': userId,
-        'p_lock': lock,
-      })
-          as String;
+  Future<String> adminResetName(String userId, {required bool lock}) async {
+    final data = await _call('admin_reset_name', {
+      'p_user': userId,
+      'p_lock': lock,
+    });
+    return _decode(() => data as String);
+  }
 
   Future<dynamic> _call(String fn, Map<String, dynamic> params) async {
     try {
@@ -200,6 +215,21 @@ class SupabaseCommunityApi implements CommunityApi {
       throw const CommunityException(CommunityFailure.unavailable);
     } on TimeoutException {
       throw const CommunityException(CommunityFailure.unavailable);
+    } catch (_) {
+      // Anything else the client raises while reading a response, a JSON
+      // decode for one, is likewise the server's answer and not a new failure.
+      throw const CommunityException(CommunityFailure.unknown);
+    }
+  }
+
+  /// Decodes one response. A wrong type, a missing column or a failed cast is
+  /// the server's shape, not a failure the screens know, so it leaves as
+  /// unknown (R20).
+  T _decode<T>(T Function() decode) {
+    try {
+      return decode();
+    } catch (_) {
+      throw const CommunityException(CommunityFailure.unknown);
     }
   }
 

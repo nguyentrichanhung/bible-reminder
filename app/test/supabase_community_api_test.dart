@@ -58,13 +58,22 @@ Map<String, dynamic> _profileRow() => {
   'name_changed_at': null,
 };
 
+Matcher _unknown() => isA<CommunityException>().having(
+  (error) => error.failure,
+  'failure',
+  CommunityFailure.unknown,
+);
+
 void main() {
   test('only codes and ids leave the phone', () async {
     final calls = <(String, Map<String, dynamic>)>[];
     final api = SupabaseCommunityApi((fn, params) async {
       calls.add((fn, params));
       return switch (fn) {
-        'feed' || 'my_profile' || 'my_post_codes' || 'hidden_people' ||
+        'feed' ||
+        'my_profile' ||
+        'my_post_codes' ||
+        'hidden_people' ||
         'admin_posts' => <Map<String, dynamic>>[],
         'create_post' => 'post-1',
         'set_profile' => [_profileRow()],
@@ -121,8 +130,13 @@ void main() {
   test('feed parses rows and skips unknown codes', () async {
     final api = SupabaseCommunityApi(
       (fn, params) async => <Map<String, dynamic>>[
-        _row(amen: 3, wellDone: 4, keepGoing: 5, myReaction: 'well_done',
-            isMine: true),
+        _row(
+          amen: 3,
+          wellDone: 4,
+          keepGoing: 5,
+          myReaction: 'well_done',
+          isMine: true,
+        ),
         _row(id: 'post-2', code: 'badge:moon'),
         _row(id: 'post-3', code: 'hours:10', createdAt: '2026-11-30T08:00:00Z'),
       ],
@@ -192,8 +206,10 @@ void main() {
         null,
       ),
       (
-        PostgrestException(message: 'permission denied for function feed',
-            code: '42501'),
+        PostgrestException(
+          message: 'permission denied for function feed',
+          code: '42501',
+        ),
         CommunityFailure.signedOut,
         null,
       ),
@@ -232,16 +248,20 @@ void main() {
         CommunityFailure.unavailable,
         null,
       ),
-      (ClientException('connection closed'), CommunityFailure.unavailable,
-          null),
-      (HttpException('connection closed'), CommunityFailure.unavailable,
-          null),
+      (
+        ClientException('connection closed'),
+        CommunityFailure.unavailable,
+        null,
+      ),
+      (HttpException('connection closed'), CommunityFailure.unavailable, null),
       (
         HandshakeException('bad certificate'),
         CommunityFailure.unavailable,
         null,
       ),
       (PostgrestException(message: 'boom'), CommunityFailure.unknown, null),
+      // A raw error from the client's own response decoding.
+      (const FormatException('bad json'), CommunityFailure.unknown, null),
     ];
 
     for (final (error, failure, retryAt) in cases) {
@@ -254,6 +274,32 @@ void main() {
         expect(caught.retryAt, retryAt, reason: '$error');
       }
     }
+  });
+
+  test('a malformed profile row becomes an unknown failure', () async {
+    final api = SupabaseCommunityApi(
+      (fn, params) async => <Map<String, dynamic>>[
+        // Missing the avatar and flags the app reads.
+        {'id': 'user-1', 'name': 'Ada'},
+      ],
+    );
+
+    await expectLater(api.myProfile(), throwsA(_unknown()));
+  });
+
+  test('a malformed posted-codes result becomes an unknown failure', () async {
+    final api = SupabaseCommunityApi(
+      (fn, params) async => {'codes': <String>[]},
+    );
+
+    await expectLater(api.myPostCodes(), throwsA(_unknown()));
+  });
+
+  test('a malformed feed row becomes an unknown failure', () async {
+    final row = _row()..remove('amen');
+    final api = SupabaseCommunityApi((fn, params) async => [row]);
+
+    await expectLater(api.feed(), throwsA(_unknown()));
   });
 
   test('react sends null to remove', () async {
