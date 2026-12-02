@@ -921,10 +921,11 @@ void main() {
     await pumpEventQueue();
     expect(api.count('myProfile'), 1);
 
-    // The session changes and its own load lands; the first one then fails.
-    auth.signedInAs('me');
+    // The session moves on and its own load lands; the first one then fails.
+    api.profile = reader(id: 'other', name: 'Ruth');
+    auth.signedInAs('other');
     await pumpEventQueue();
-    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Ruth');
     api.failures['myProfile'] = const CommunityException(
       CommunityFailure.unavailable,
     );
@@ -932,7 +933,7 @@ void main() {
     await loading;
 
     expect(controller.state, CommunityState.member);
-    expect(controller.profile?.name, 'Grace');
+    expect(controller.profile?.name, 'Ruth');
   });
 
   test(

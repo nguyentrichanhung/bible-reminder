@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'community_api.dart';
 import 'community_auth.dart';
+import 'session_flag.dart';
 
 enum CommunityState {
   unconfigured,
@@ -14,27 +15,53 @@ enum CommunityState {
   member,
 }
 
+/// Builds the real server access. Run at the first start, never at launch, so
+/// a phone that never opens Community makes no network call (R24).
+typedef CommunityOpener = Future<(CommunityApi, CommunityAuth)> Function();
+
 /// The Community feed and session as one observable state.
 class CommunityController extends ChangeNotifier {
-  CommunityController({required this._api, required this._auth});
+  CommunityController({
+    required this._api,
+    required this._auth,
+    SessionFlag? session,
+  }) : _open = null,
+       _sessionFlag = session ?? SessionFlag(value: _auth!.userId != null);
 
   /// A build without server settings: the tab shows the unavailable line and
   /// every action does nothing.
-  CommunityController.unconfigured() : _api = null, _auth = null {
+  CommunityController.unconfigured()
+    : _open = null,
+      _api = null,
+      _auth = null,
+      _sessionFlag = SessionFlag(value: false) {
     _state = CommunityState.unconfigured;
   }
 
+  /// The real app: [open] runs at the first start (R24).
+  CommunityController.lazy(CommunityOpener open, {required SessionFlag session})
+    : _open = open,
+      _api = null,
+      _auth = null,
+      _sessionFlag = session;
+
   static const _pageSize = 20;
 
-  final CommunityApi? _api;
-  final CommunityAuth? _auth;
+  final CommunityOpener? _open;
+  CommunityApi? _api;
+  CommunityAuth? _auth;
+
+  /// This phone's own record of a session, so Settings can answer without
+  /// starting the SDK (R24).
+  final SessionFlag _sessionFlag;
 
   CommunityState _state = CommunityState.loading;
   CommunityState get state => _state;
 
-  /// True when the phone already holds a session. Local only: it never asks
-  /// the server, so opening Settings adds no network call (R21).
-  bool get hasSession => _auth?.userId != null;
+  /// True when the phone already holds a session. Local only: it reads the
+  /// app's own flag, so opening Settings adds no network call and starts no
+  /// SDK (R21, R24).
+  bool get hasSession => _sessionFlag.value;
 
   Profile? _profile;
   Profile? get profile => _profile;
@@ -114,6 +141,7 @@ class CommunityController extends ChangeNotifier {
 
   /// Loads the first page. Only the first call does anything: the tab starts
   /// Community the first time it opens, and [refresh] reloads it after that.
+  /// The first start also opens the SDK.
   Future<void> start() => _startFuture ??= _start();
 
   /// Starts Community, or tries again after a start that ended unavailable, so
@@ -125,8 +153,17 @@ class CommunityController extends ChangeNotifier {
   }
 
   Future<void> _start() async {
-    final api = _api;
-    if (api == null) return;
+    if (!await _ensureOpen()) {
+      if (_state != CommunityState.unconfigured) {
+        _state = CommunityState.unavailable;
+      }
+      _notify();
+      return;
+    }
+    final api = _api!;
+    // The session the SDK reports first is the one this start loads, not an
+    // identity change (R24).
+    _sessionUserId ??= _auth!.userId;
     // A stream error is a failed refresh, not a sign-out: the session stands
     // and a real sign-out arrives as a null event (R25).
     _session ??= _auth!.userIdChanges.listen(_onUserId, onError: (Object _) {});
@@ -154,6 +191,43 @@ class CommunityController extends ChangeNotifier {
     _keep(page);
     await _loadAccountOf(_account);
     _notify();
+  }
+
+  /// Opens the real server at the first start (R24). False when this build has
+  /// no server settings or the SDK could not be opened.
+  Future<bool> _ensureOpen() async {
+    if (_api != null) return true;
+    final open = _open;
+    if (open == null) return false;
+    try {
+      final (api, auth) = await open();
+      _api = api;
+      _auth = auth;
+    } catch (error) {
+      debugPrint('Community is unavailable: $error');
+      return false;
+    }
+    _reconcileFlag();
+    return true;
+  }
+
+  /// Matches this phone's flag to the session the SDK restored, both ways
+  /// (R24).
+  void _reconcileFlag() {
+    final signedIn = _auth!.userId;
+    if ((signedIn != null) == _sessionFlag.value) return;
+    if (signedIn == null) {
+      // The flag outlived its session: the loss it stands for is the truth.
+      _clearSession();
+      _notify();
+      return;
+    }
+    _markSignedIn();
+  }
+
+  /// Records that this phone holds a session, for the next launch (R24).
+  void _markSignedIn() {
+    if (!_sessionFlag.value) unawaited(_sessionFlag.write(true));
   }
 
   Future<void> refresh() async {
@@ -280,8 +354,9 @@ class CommunityController extends ChangeNotifier {
       rethrow;
     }
     if (!signedIn || _disposed) return null;
-    _sessionUserId = _auth.userId;
-    final userId = _auth.userId;
+    _markSignedIn();
+    _sessionUserId = _auth!.userId;
+    final userId = _auth!.userId;
     final account = _account;
     try {
       await _loadAccount();
@@ -296,7 +371,7 @@ class CommunityController extends ChangeNotifier {
     }
     // A load that another session replaced proves nothing about this sign-in.
     if (_gone(account: account)) return null;
-    if (_auth.userId != userId) return null;
+    if (_auth!.userId != userId) return null;
     if (_state != CommunityState.member &&
         _state != CommunityState.needsProfile) {
       return null;
@@ -651,9 +726,11 @@ class CommunityController extends ChangeNotifier {
       return;
     }
     final profile = await _api!.myProfile();
-    if (_gone(account: account) || _auth.userId != userId) return;
-    final codes = profile == null ? const <String>{} : await _api.myPostCodes();
-    if (_gone(account: account) || _auth.userId != userId) return;
+    if (_gone(account: account) || _auth!.userId != userId) return;
+    final codes = profile == null
+        ? const <String>{}
+        : await _api!.myPostCodes();
+    if (_gone(account: account) || _auth!.userId != userId) return;
     _profile = profile;
     _postedCodes
       ..clear()
@@ -661,6 +738,7 @@ class CommunityController extends ChangeNotifier {
     _state = profile == null
         ? CommunityState.needsProfile
         : CommunityState.member;
+    _markSignedIn();
   }
 
   /// Loads the account and reports a failure that still belongs to [account].
@@ -684,6 +762,7 @@ class CommunityController extends ChangeNotifier {
     _profile = null;
     _postedCodes.clear();
     _state = CommunityState.signedOut;
+    unawaited(_sessionFlag.write(false));
   }
 
   /// Forgets everything the previous identity loaded and loads the first page
@@ -802,6 +881,7 @@ class CommunityController extends ChangeNotifier {
     if (_signingIn) return;
     if (id == _sessionUserId) return;
     _sessionUserId = id;
+    _markSignedIn();
     _account++;
     final account = _account;
     try {

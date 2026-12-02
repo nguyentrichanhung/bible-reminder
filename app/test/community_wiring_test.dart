@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/community/community_controller.dart';
+import 'package:bible_reminder/community/session_flag.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/domain/goal.dart';
@@ -109,6 +110,54 @@ void main() {
 
     expect(api.count('feed'), 1);
     expect(communityController.state, CommunityState.signedOut);
+  });
+
+  testWidgets('Settings without a stored session starts no Community', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await store.saveGoal(Goal.parse('15')!);
+      await store.writeSetting(Setting.onboardingDone, '1');
+    });
+    final communityController = CommunityController.lazy(
+      () async => (api, auth),
+      session: SessionFlag(value: false),
+    );
+    addTearDown(communityController.dispose);
+    await pumpApp(
+      tester,
+      MyApp(controller: app(), community: communityController),
+    );
+
+    await tester.tap(find.bySemanticsLabel(S.settings));
+    await tester.pumpAndSettle();
+
+    // No SDK, no call: the person never joined on this phone.
+    expect(api.calls, isEmpty);
+    expect(communityController.state, CommunityState.loading);
+  });
+
+  testWidgets('Settings with a stored session starts Community', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await store.saveGoal(Goal.parse('15')!);
+      await store.writeSetting(Setting.onboardingDone, '1');
+    });
+    final communityController = CommunityController.lazy(
+      () async => (api, auth),
+      session: SessionFlag(value: true),
+    );
+    addTearDown(communityController.dispose);
+    await pumpApp(
+      tester,
+      MyApp(controller: app(), community: communityController),
+    );
+
+    await tester.tap(find.bySemanticsLabel(S.settings));
+    await tester.pumpAndSettle();
+
+    expect(api.count('feed'), 1);
   });
 
   test('a throwing first page leaves Community unavailable', () async {

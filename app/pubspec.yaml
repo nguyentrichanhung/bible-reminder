@@ -46,6 +46,7 @@ dependencies:
   supabase_flutter: ^2.18.3
   google_sign_in: ^7.2.0
   sign_in_with_apple: ^8.2.0
+  shared_preferences: ^2.5.6
 dev_dependencies:
   integration_test:
     sdk: flutter
@@ -59,9 +60,8 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
   sqflite_common_ffi: ^2.4.7
-  # Test seams: the Google sign-in platform fake and the preferences mock.
+  # Test seam: the Google sign-in platform fake.
   google_sign_in_platform_interface: ^3.1.0
-  shared_preferences: ^2.5.6
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

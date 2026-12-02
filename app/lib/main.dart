@@ -2,14 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app_controller.dart';
-import 'community/community_auth.dart';
 import 'community/community_config.dart';
 import 'community/community_controller.dart';
-import 'community/supabase_community_api.dart';
-import 'community/unavailable_on_5xx_client.dart';
+import 'community/community_open.dart';
+import 'community/session_flag.dart';
 import 'data/local_store.dart';
 import 'data/reminder_channel.dart';
 import 'data/usage_source_factory.dart';
@@ -25,39 +23,24 @@ import 'ui/strings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final config = CommunityConfig.fromEnvironment();
-  final community = await initCommunity(config)
-      ? createCommunityController(config)
-      : null;
-  await startApp(LocalStore.open, community: community);
-}
-
-/// The real Community wiring, built once Supabase is up.
-CommunityController createCommunityController(CommunityConfig config) {
-  final client = Supabase.instance.client;
-  return CommunityController(
-    api: SupabaseCommunityApi((fn, params) => client.rpc(fn, params: params)),
-    auth: SupabaseCommunityAuth(client, config, defaultTargetPlatform),
+  // A local read only: launch opens no SDK and makes no network call (R24).
+  final session = await SessionFlag.read();
+  await startApp(
+    LocalStore.open,
+    community: communityFor(CommunityConfig.fromEnvironment(), session),
   );
 }
 
-/// Starts Community. False when this build has no settings or the server could
-/// not be reached, in which case the rest of the app runs offline.
-Future<bool> initCommunity(CommunityConfig config) async {
-  if (!config.isConfigured) return false;
-  try {
-    await Supabase.initialize(
-      url: config.url,
-      publishableKey: config.anonKey,
-      httpClient: UnavailableOn5xxClient(),
-    );
-    return true;
-  } catch (error) {
-    // Community is optional: a failed start leaves it off.
-    debugPrint('Community is unavailable: $error');
-    return false;
-  }
-}
+/// The Community wiring for this launch. The SDK opens at the first start, so
+/// a phone that never opens Community, Share or Settings with a session makes
+/// no network call (R24).
+CommunityController communityFor(CommunityConfig config, SessionFlag session) =>
+    config.isConfigured
+    ? CommunityController.lazy(
+        () => openCommunity(config, defaultTargetPlatform),
+        session: session,
+      )
+    : CommunityController.unconfigured();
 
 Future<void> startApp(
   Future<LocalStore> Function() openStore, {

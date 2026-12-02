@@ -14,37 +14,19 @@ final _supabaseFlutterImport = RegExp(r'''package:supabase_flutter/''');
 const _communityDir = 'lib/community/';
 const _pureApiFile = 'lib/community/community_api.dart';
 
-/// Outside `lib/community/`, only `lib/main.dart` may touch the network, and
-/// only to import supabase_flutter for `Supabase.initialize` (Task 5).
-const _mainFile = 'lib/main.dart';
-
-/// The one network import `lib/main.dart` is allowed, and only as an import.
-const _permittedMainImport =
-    "import 'package:supabase_flutter/supabase_flutter.dart';";
-
-/// The one `Supabase.initialize` argument name `lib/main.dart` may spell out:
-/// it must pass the guarded client, and `httpClient:` reads as `HttpClient` to
-/// a case-insensitive detector.
-const _permittedMainHttpClientArgument = 'httpClient:';
-
-/// Whether a network-detector match on [line] of [path] is allowed.
+/// Whether a network-detector match on [line] of [path] is allowed. Launch
+/// opens no SDK (R24), so nothing outside the Community directory may match.
 bool networkAllowed(String path, String line) {
   final file = path.replaceAll(r'\', '/');
   if (file.startsWith(_communityDir)) return file != _pureApiFile;
-  if (file != _mainFile) return false;
-  // Exempt the permitted import and argument name, not the whole line.
-  return !_networkUsage.hasMatch(
-    line
-        .replaceAll(_permittedMainImport, '')
-        .replaceAll(_permittedMainHttpClientArgument, ''),
-  );
+  return false;
 }
 
-Iterable<File> _libDartFiles() => Directory(
-  'lib',
-).listSync(recursive: true).whereType<File>().where(
-  (file) => file.path.endsWith('.dart'),
-);
+Iterable<File> _libDartFiles() =>
+    Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.dart'));
 
 String _normalised(File file) => file.path.replaceAll(r'\', '/');
 
@@ -66,27 +48,21 @@ void main() {
     }
   });
 
-  test('main.dart may import supabase_flutter and nothing else network', () {
-    const import =
-        "import 'package:supabase_flutter/supabase_flutter.dart';";
-    expect(networkAllowed(_mainFile, import), isTrue);
-    expect(networkAllowed(_mainFile, '$import HttpClient()'), isFalse);
+  test('launch code may not touch the network', () {
+    const import = "import 'package:supabase_flutter/supabase_flutter.dart';";
+    const opener = 'lib/community/community_open.dart';
+    expect(networkAllowed('lib/main.dart', import), isFalse);
     expect(
-      networkAllowed(_mainFile, 'httpClient: UnavailableOn5xxClient(),'),
-      isTrue,
-    );
-    expect(networkAllowed(_mainFile, 'httpClient: HttpClient(),'), isFalse);
-    expect(
-      networkAllowed(_mainFile, '// package:supabase_flutter/ HttpClient()'),
+      networkAllowed('lib/main.dart', 'Supabase.initialize(url: url)'),
       isFalse,
     );
-    expect(
-      networkAllowed(_mainFile, "final x = 'package:supabase_flutter/';"),
-      isFalse,
-    );
-    expect(networkAllowed(_mainFile, "import 'package:http/http.dart';"), isFalse);
     expect(networkAllowed('lib/screens/today_screen.dart', import), isFalse);
     expect(networkAllowed(_pureApiFile, import), isFalse);
+    expect(networkAllowed(opener, import), isTrue);
+    expect(
+      networkAllowed(opener, 'httpClient: UnavailableOn5xxClient(),'),
+      isTrue,
+    );
   });
 
   test('network code lives only in lib/community/', () {
@@ -114,16 +90,14 @@ void main() {
       isEmpty,
       reason:
           'Networking is allowed only in lib/community/ (and not in '
-          'community_api.dart), plus the supabase_flutter import in '
-          'lib/main.dart. Matches: ${violations.join(', ')}',
+          'community_api.dart). Matches: ${violations.join(', ')}',
     );
   });
 
-  test('only lib/main.dart outside lib/community imports supabase_flutter', () {
+  test('only lib/community imports supabase_flutter', () {
     final offenders = [
       for (final file in _libDartFiles())
         if (!_normalised(file).startsWith(_communityDir) &&
-            _normalised(file) != _mainFile &&
             _supabaseFlutterImport.hasMatch(file.readAsStringSync()))
           _normalised(file),
     ];
@@ -131,9 +105,8 @@ void main() {
       offenders,
       isEmpty,
       reason:
-          'supabase_flutter may be imported only in lib/community/ and '
-          'lib/main.dart (for Supabase.initialize). Offenders: '
-          '${offenders.join(', ')}',
+          'supabase_flutter may be imported only in lib/community/. '
+          'Offenders: ${offenders.join(', ')}',
     );
   });
 }
