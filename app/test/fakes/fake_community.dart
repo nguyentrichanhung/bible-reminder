@@ -82,6 +82,9 @@ class FakeCommunityApi implements CommunityApi {
 
   @override
   Future<Profile?> myProfile() async {
+    // The value when the call was made, the way a server answers for the
+    // account that asked even if another one signs in meanwhile.
+    final profile = this.profile;
     await _begin('myProfile');
     return profile;
   }
@@ -209,6 +212,9 @@ class FakeCommunityAuth implements CommunityAuth {
   /// False models the user cancelling the sign-in sheet.
   bool signedIn = true;
 
+  /// The user id [signIn] establishes.
+  String signInAs = 'me';
+
   CommunityException? signInFailure;
   CommunityException? signOutFailure;
 
@@ -229,7 +235,7 @@ class FakeCommunityAuth implements CommunityAuth {
     final failure = signInFailure;
     if (failure != null) throw failure;
     if (!signedIn) return false;
-    signedInAs('me');
+    signedInAs(signInAs);
     return true;
   }
 

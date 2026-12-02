@@ -24,9 +24,9 @@ FeedPost post(
   isMine: author == 'me',
 );
 
-Profile reader() => Profile(
-  id: 'me',
-  name: 'Grace',
+Profile reader({String id = 'me', String name = 'Grace'}) => Profile(
+  id: id,
+  name: name,
   avatar: 2,
   isAdmin: false,
   nameLocked: false,
@@ -874,6 +874,36 @@ void main() {
       await pumpEventQueue();
     },
   );
+
+  test('another account signing in during signIn wins', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    expect(controller.state, CommunityState.signedOut);
+
+    auth.signInAs = 'a';
+    api.profile = reader(id: 'a', name: 'Alice');
+    final hold = api.holdNext('myProfile');
+    final seen = <String?>[];
+    controller.addListener(() => seen.add(controller.profile?.name));
+
+    final signingIn = controller.signIn(SignInProvider.google);
+    await pumpEventQueue();
+    expect(api.count('myProfile'), 1);
+
+    // Another account becomes current while A's profile is still loading.
+    api.profile = reader(id: 'b', name: 'Bob');
+    auth.signedInAs('b');
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Bob');
+
+    hold.complete();
+
+    expect(await signingIn, isFalse);
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Bob');
+    expect(seen, isNot(contains('Alice')));
+  });
 
   test('unconfigured controller ignores every action', () async {
     final controller = CommunityController.unconfigured();

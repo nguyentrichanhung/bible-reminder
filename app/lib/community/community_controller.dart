@@ -58,6 +58,14 @@ class CommunityController extends ChangeNotifier {
   bool _savingProfile = false;
   bool _deletingAccount = false;
   bool _signingIn = false;
+
+  /// The user id the in-flight sign-in is establishing, known once auth
+  /// returns; an auth event for that id repeats the sign-in's own load.
+  String? _signingInAs;
+
+  /// An auth event that arrived during a sign-in before the id above was
+  /// known; it is kept and judged once auth returns (R13a).
+  String? _signInEventId;
   bool _disposed = false;
 
   /// Bumped whenever the session changes, so a load or a session-loss report
@@ -169,10 +177,14 @@ class CommunityController extends ChangeNotifier {
     }
     if (_disposed) return false;
     _signingIn = true;
+    _signingInAs = null;
+    _signInEventId = null;
     try {
       return await _signIn(provider);
     } finally {
       _signingIn = false;
+      _signingInAs = null;
+      _signInEventId = null;
     }
   }
 
@@ -190,7 +202,16 @@ class CommunityController extends ChangeNotifier {
       rethrow;
     }
     if (!signedIn || _disposed) return false;
+    _signingInAs = _auth.userId;
+    final deferred = _signInEventId;
+    _signInEventId = null;
+    if (deferred != null && deferred != _signingInAs) {
+      // Another account took over before ours was known: it owns the session.
+      await _onUserId(deferred);
+      return false;
+    }
     _sessionUserId = _auth.userId;
+    final userId = _auth.userId;
     final account = _account;
     try {
       await _loadAccount();
@@ -205,6 +226,12 @@ class CommunityController extends ChangeNotifier {
     }
     // A load that another session replaced proves nothing about this sign-in.
     if (_gone(account: account)) return false;
+    if (_auth.userId != userId) {
+      // Authentication moved on while the account loaded; that session owns
+      // the state and this load must not be published.
+      await _onUserId(_auth.userId);
+      return false;
+    }
     if (_state != CommunityState.member &&
         _state != CommunityState.needsProfile) {
       return false;
@@ -401,14 +428,15 @@ class CommunityController extends ChangeNotifier {
   /// the load started for.
   Future<void> _loadAccount() async {
     final account = _account;
-    if (_auth!.userId == null) {
+    final userId = _auth!.userId;
+    if (userId == null) {
       _clearSession();
       return;
     }
     final profile = await _api!.myProfile();
-    if (_gone(account: account)) return;
+    if (_gone(account: account) || _auth.userId != userId) return;
     final codes = profile == null ? const <String>{} : await _api.myPostCodes();
-    if (_gone(account: account)) return;
+    if (_gone(account: account) || _auth.userId != userId) return;
     _profile = profile;
     _postedCodes
       ..clear()
@@ -488,8 +516,17 @@ class CommunityController extends ChangeNotifier {
       return;
     }
     if (id == _sessionUserId) return;
-    // The sign-in's own load publishes the new session.
-    if (_signingIn) return;
+    if (_signingIn) {
+      final target = _signingInAs;
+      if (target == null) {
+        // The sign-in's own event can arrive before auth knows its id; keep it
+        // and judge it when auth returns instead of dropping another account.
+        _signInEventId = id;
+        return;
+      }
+      // The sign-in's own load publishes the session it establishes.
+      if (id == target) return;
+    }
     _sessionUserId = id;
     _account++;
     final account = _account;
