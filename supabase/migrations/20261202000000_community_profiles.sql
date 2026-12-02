@@ -102,6 +102,7 @@ begin
 end;
 $$;
 
+revoke execute on function public.trim_profile_name(text) from public, anon, authenticated;
 revoke execute on function public.ping() from public;
 revoke execute on function public.my_profile() from public;
 revoke execute on function public.set_profile(text, int) from public;

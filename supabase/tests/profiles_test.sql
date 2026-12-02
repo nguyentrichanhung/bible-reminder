@@ -28,6 +28,18 @@ end $$;
 
 do $$
 begin
+  perform tests.as_anon();
+  perform tests.expect_error(
+    $q$select trim_profile_name(' Grace ')$q$, 'permission denied for function');
+  perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
+  perform tests.expect_error(
+    $q$select trim_profile_name(' Grace ')$q$, 'permission denied for function');
+  perform tests.as_owner();
+  raise notice 'PASS the name trimmer is not part of the public API';
+end $$;
+
+do $$
+begin
   perform tests.as_user(null);
   perform tests.expect_error($q$select set_profile('Grace', 0)$q$, 'not_signed_in');
   perform tests.as_owner();
