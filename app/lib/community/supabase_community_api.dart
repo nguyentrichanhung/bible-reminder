@@ -1,0 +1,249 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../domain/milestones.dart';
+import 'community_api.dart';
+
+/// Runs one RPC. Production passes
+/// `(fn, params) => Supabase.instance.client.rpc(fn, params: params)`.
+typedef Rpc = Future<dynamic> Function(String fn, Map<String, dynamic> params);
+
+const _messageFailures = <String, CommunityFailure>{
+  'not_signed_in': CommunityFailure.signedOut,
+  'no_profile': CommunityFailure.noProfile,
+  'name_length': CommunityFailure.nameLength,
+  'name_not_allowed': CommunityFailure.nameNotAllowed,
+  'name_locked': CommunityFailure.nameLocked,
+  'already_posted': CommunityFailure.alreadyPosted,
+  'not_allowed': CommunityFailure.notAllowed,
+  'unknown_code': CommunityFailure.unknown,
+  'bad_kind': CommunityFailure.unknown,
+  'bad_sort': CommunityFailure.unknown,
+  'bad_avatar': CommunityFailure.unknown,
+};
+
+const _reactionWire = <Reaction, String>{
+  Reaction.amen: 'amen',
+  Reaction.wellDone: 'well_done',
+  Reaction.keepGoing: 'keep_going',
+};
+
+class SupabaseCommunityApi implements CommunityApi {
+  SupabaseCommunityApi(this._rpc);
+
+  final Rpc _rpc;
+
+  @override
+  Future<List<FeedPost>> feed({FeedCursor? before, int limit = 20}) async {
+    final rows =
+        await _call('feed', {
+              'p_before_created': before?.createdAt.toIso8601String(),
+              'p_before_id': before?.id,
+              'p_limit': limit,
+            })
+            as List;
+    final posts = <FeedPost>[];
+    for (final row in rows.cast<Map<String, dynamic>>()) {
+      // A newer app may post a code this build cannot describe; drop it.
+      try {
+        kindOf(row['code'] as String);
+      } on ArgumentError {
+        continue;
+      }
+      posts.add(_postOf(row));
+    }
+    return posts;
+  }
+
+  @override
+  Future<Profile?> myProfile() async {
+    final rows = await _call('my_profile', {}) as List;
+    if (rows.isEmpty) return null;
+    return _profileOf(rows.first as Map<String, dynamic>);
+  }
+
+  @override
+  Future<Profile> setProfile({required String name, required int avatar}) async {
+    final rows =
+        await _call('set_profile', {'p_name': name, 'p_avatar': avatar}) as List;
+    return _profileOf(rows.first as Map<String, dynamic>);
+  }
+
+  @override
+  Future<Set<String>> myPostCodes() async =>
+      (await _call('my_post_codes', {}) as List).cast<String>().toSet();
+
+  @override
+  Future<void> createPost(String code) async {
+    await _call('create_post', {'p_code': code});
+  }
+
+  @override
+  Future<void> deletePost(String postId) async {
+    await _call('delete_post', {'p_post': postId});
+  }
+
+  @override
+  Future<void> react(String postId, Reaction? reaction) async {
+    await _call('react', {
+      'p_post': postId,
+      'p_kind': reaction == null ? null : _reactionWire[reaction],
+    });
+  }
+
+  @override
+  Future<void> hidePost(String postId) async {
+    await _call('hide_post', {'p_post': postId});
+  }
+
+  @override
+  Future<void> hidePerson(String userId) async {
+    await _call('hide_person', {'p_user': userId});
+  }
+
+  @override
+  Future<void> unhidePerson(String userId) async {
+    await _call('unhide_person', {'p_user': userId});
+  }
+
+  @override
+  Future<List<HiddenPerson>> hiddenPeople() async {
+    final rows = await _call('hidden_people', {}) as List;
+    return [
+      for (final row in rows.cast<Map<String, dynamic>>())
+        HiddenPerson(
+          id: row['id'] as String,
+          name: row['name'] as String,
+          avatar: row['avatar'] as int,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    await _call('delete_account', {});
+  }
+
+  @override
+  Future<List<AdminPost>> adminPosts({
+    required AdminSort sort,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    final rows =
+        await _call('admin_posts', {
+              'p_sort': sort == AdminSort.newest ? 'newest' : 'most_hidden',
+              'p_offset': offset,
+              'p_limit': limit,
+            })
+            as List;
+    return [
+      for (final row in rows.cast<Map<String, dynamic>>())
+        AdminPost(
+          id: row['id'] as String,
+          authorId: row['author'] as String,
+          authorName: row['author_name'] as String,
+          code: row['code'] as String,
+          createdAt: DateTime.parse(row['created_at'] as String),
+          hiddenByAdmin: row['hidden_by_admin'] as bool,
+          hiddenBy: row['hidden_by'] as int,
+          authorNameLocked: row['author_name_locked'] as bool,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> adminSetHidden(String postId, bool hidden) async {
+    await _call('admin_set_hidden', {'p_post': postId, 'p_hidden': hidden});
+  }
+
+  @override
+  Future<void> adminDeletePost(String postId) async {
+    await _call('admin_delete_post', {'p_post': postId});
+  }
+
+  @override
+  Future<String> adminResetName(String userId, {required bool lock}) async =>
+      await _call('admin_reset_name', {
+        'p_user': userId,
+        'p_lock': lock,
+      })
+          as String;
+
+  Future<dynamic> _call(String fn, Map<String, dynamic> params) async {
+    try {
+      return await _rpc(fn, params);
+    } on PostgrestException catch (error) {
+      throw _failureOf(error);
+    } on SocketException {
+      throw const CommunityException(CommunityFailure.unavailable);
+    } on TimeoutException {
+      throw const CommunityException(CommunityFailure.unavailable);
+    }
+  }
+
+  CommunityException _failureOf(PostgrestException error) {
+    final message = error.message;
+    if (message.startsWith('name_too_soon:')) {
+      return CommunityException(
+        CommunityFailure.nameTooSoon,
+        retryAt: DateTime.tryParse(message.substring('name_too_soon:'.length)),
+      );
+    }
+    for (final entry in _messageFailures.entries) {
+      if (message.startsWith(entry.key)) {
+        return CommunityException(entry.value);
+      }
+    }
+    // Auth failures arrive as a JWT error, a revoked execute grant, or a bare
+    // HTTP 401/5xx status in `code` when the body carries no Postgres code.
+    if (error.code == 'PGRST301' ||
+        error.code == '42501' ||
+        error.code == '401' ||
+        message.startsWith('permission denied for function')) {
+      return const CommunityException(CommunityFailure.signedOut);
+    }
+    final status = int.tryParse(error.code ?? '');
+    if (status != null && status >= 500 && status < 600) {
+      return const CommunityException(CommunityFailure.unavailable);
+    }
+    return const CommunityException(CommunityFailure.unknown);
+  }
+
+  Profile _profileOf(Map<String, dynamic> row) => Profile(
+    id: row['id'] as String,
+    name: row['name'] as String,
+    avatar: row['avatar'] as int,
+    isAdmin: row['is_admin'] as bool,
+    nameLocked: row['name_locked'] as bool,
+    nameChangedAt: switch (row['name_changed_at']) {
+      final String value => DateTime.parse(value),
+      _ => null,
+    },
+  );
+
+  FeedPost _postOf(Map<String, dynamic> row) => FeedPost(
+    id: row['id'] as String,
+    authorId: row['author'] as String,
+    authorName: row['author_name'] as String,
+    authorAvatar: row['author_avatar'] as int,
+    code: row['code'] as String,
+    createdAt: DateTime.parse(row['created_at'] as String),
+    counts: {
+      Reaction.amen: row['amen'] as int,
+      Reaction.wellDone: row['well_done'] as int,
+      Reaction.keepGoing: row['keep_going'] as int,
+    },
+    mine: _reactionOf(row['my_reaction'] as String?),
+    isMine: row['is_mine'] as bool,
+  );
+
+  Reaction? _reactionOf(String? wire) => switch (wire) {
+    'amen' => Reaction.amen,
+    'well_done' => Reaction.wellDone,
+    'keep_going' => Reaction.keepGoing,
+    _ => null,
+  };
+}
