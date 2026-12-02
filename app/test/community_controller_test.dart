@@ -1840,46 +1840,81 @@ void main() {
           (c) => c.adminResetName('u2', lock: false),
         ),
       };
+  // The changes whose second tap joins or waits for the first one in flight;
+  // a removal has no such hold, so a repeat goes out again.
+  const holds = {
+    'saveProfile',
+    'share',
+    'react',
+    'unhidePerson',
+    'deleteAccount',
+    'adminSetHidden',
+    'adminDeletePost',
+    'adminResetName',
+  };
   for (final MapEntry(key: name, value: (method, act))
       in crossAccount.entries) {
-    test(
-      '$name held across an account switch belongs to its account',
-      () async {
+    for (final stale in [null, CommunityFailure.signedOut]) {
+      test('$name held across an account switch belongs to its account'
+          '${stale == null ? '' : ' (stale ${stale.name})'}', () async {
         api.feedPosts = [post('p1'), post('p2', author: 'u2')];
         auth.userId = 'me';
         api.profile = reader();
         final controller = await started();
-        final hold = api.holdNext(method);
+        final holdA = api.holdNext(method);
 
         final first = act(controller).then((_) {}, onError: (Object _) {});
         await pumpEventQueue();
         api.profile = reader(id: 'b', name: 'Bob');
+        api.postCodes = {'set:peace'};
         auth.signedInAs('b');
         await pumpEventQueue();
         expect(controller.profile?.name, 'Bob');
 
-        // B's own tap goes out on its own; A's held call does not hold it.
-        await act(controller).then((_) {}, onError: (Object _) {});
+        // B's own tap goes out on its own and stays out.
+        final holdB = api.holdNext(method);
+        final second = act(controller).then((_) {}, onError: (Object _) {});
         await pumpEventQueue();
         expect(api.callsOf(method).map((c) => c.caller), ['me', 'b']);
 
         final signOuts = auth.signOuts;
         final state = controller.state;
+        final profile = controller.profile?.name;
         final posted = controller.postedCodes;
-        final posts = controller.posts.map((p) => (p.id, p.mine)).toList();
+        List<Object?> rows() => [
+          for (final p in controller.posts)
+            (p.id, p.mine, p.counts.values.join()),
+        ];
+        final posts = rows();
         final feeds = api.count('feed');
-        hold.complete();
+
+        // A's answer lands first, as a success or as a stale failure.
+        if (stale != null) api.failNext(method, CommunityException(stale));
+        holdA.complete();
         await first;
         await pumpEventQueue();
 
-        // A's late answer changes nothing for B.
+        // It changes nothing for B...
         expect(auth.signOuts, signOuts);
         expect(controller.state, state);
+        expect(controller.profile?.name, profile);
         expect(controller.postedCodes, posted);
-        expect(controller.posts.map((p) => (p.id, p.mine)).toList(), posts);
+        expect(rows(), posts);
         expect(api.count('feed'), feeds);
-      },
-    );
+        // ...and does not free B's hold: a third tap still waits for B's.
+        if (holds.contains(name)) {
+          await act(controller)
+              .then<void>((_) {}, onError: (Object _) {})
+              .timeout(const Duration(milliseconds: 1), onTimeout: () {});
+          await pumpEventQueue();
+          expect(api.count(method), 2);
+        }
+
+        holdB.complete();
+        await second;
+        await pumpEventQueue();
+      });
+    }
   }
 
   test(
