@@ -1,0 +1,226 @@
+import 'dart:async';
+
+import 'package:bible_reminder/community/community_api.dart';
+import 'package:bible_reminder/community/community_auth.dart';
+
+/// One recorded call: the method name and its arguments.
+class ApiCall {
+  const ApiCall(this.method, this.args);
+
+  final String method;
+  final Map<String, Object?> args;
+
+  @override
+  String toString() => '$method($args)';
+}
+
+/// A scriptable [CommunityApi] shared by the Community tests.
+///
+/// [failures] and [holds] are keyed by method name: `feed`, `myProfile`,
+/// `setProfile`, `myPostCodes`, `createPost`, `deletePost`, `react`,
+/// `hidePost`, `hidePerson`, `unhidePerson`, `hiddenPeople`, `deleteAccount`,
+/// `adminPosts`, `adminSetHidden`, `adminDeletePost` and `adminResetName`.
+class FakeCommunityApi implements CommunityApi {
+  /// The whole feed, newest first; [feed] pages through it with [FeedCursor].
+  List<FeedPost> feedPosts = const [];
+  Profile? profile;
+  Set<String> postCodes = {};
+  List<HiddenPerson> hidden = [];
+  List<AdminPost> adminFeed = [];
+
+  /// Thrown by the named method instead of its result.
+  final failures = <String, CommunityException>{};
+
+  /// When set, the named method waits for this before returning.
+  final holds = <String, Completer<void>>{};
+
+  final calls = <ApiCall>[];
+
+  int count(String method) => calls.where((c) => c.method == method).length;
+
+  List<ApiCall> callsOf(String method) =>
+      calls.where((c) => c.method == method).toList();
+
+  Future<void> _begin(
+    String method, [
+    Map<String, Object?> args = const {},
+  ]) async {
+    calls.add(ApiCall(method, args));
+    final hold = holds[method];
+    if (hold != null) await hold.future;
+    final failure = failures[method];
+    if (failure != null) throw failure;
+  }
+
+  @override
+  Future<List<FeedPost>> feed({FeedCursor? before, int limit = 20}) async {
+    await _begin('feed', {'before': before, 'limit': limit});
+    final at = before == null
+        ? -1
+        : feedPosts.indexWhere((post) => post.id == before.id);
+    return feedPosts.skip(at + 1).take(limit).toList();
+  }
+
+  @override
+  Future<Profile?> myProfile() async {
+    await _begin('myProfile');
+    return profile;
+  }
+
+  @override
+  Future<Profile> setProfile({
+    required String name,
+    required int avatar,
+  }) async {
+    await _begin('setProfile', {'name': name, 'avatar': avatar});
+    final current = profile;
+    return profile = current == null
+        ? Profile(
+            id: 'me',
+            name: name,
+            avatar: avatar,
+            isAdmin: false,
+            nameLocked: false,
+            nameChangedAt: null,
+          )
+        : Profile(
+            id: current.id,
+            name: name,
+            avatar: avatar,
+            isAdmin: current.isAdmin,
+            nameLocked: current.nameLocked,
+            nameChangedAt: current.nameChangedAt,
+          );
+  }
+
+  @override
+  Future<Set<String>> myPostCodes() async {
+    await _begin('myPostCodes');
+    return {...postCodes};
+  }
+
+  @override
+  Future<void> createPost(String code) async {
+    await _begin('createPost', {'code': code});
+    postCodes.add(code);
+  }
+
+  @override
+  Future<void> deletePost(String postId) async {
+    await _begin('deletePost', {'postId': postId});
+    feedPosts = [
+      for (final post in feedPosts)
+        if (post.id != postId) post,
+    ];
+  }
+
+  @override
+  Future<void> react(String postId, Reaction? reaction) async {
+    await _begin('react', {'postId': postId, 'reaction': reaction});
+  }
+
+  @override
+  Future<void> hidePost(String postId) async {
+    await _begin('hidePost', {'postId': postId});
+  }
+
+  @override
+  Future<void> hidePerson(String userId) async {
+    await _begin('hidePerson', {'userId': userId});
+  }
+
+  @override
+  Future<void> unhidePerson(String userId) async {
+    await _begin('unhidePerson', {'userId': userId});
+  }
+
+  @override
+  Future<List<HiddenPerson>> hiddenPeople() async {
+    await _begin('hiddenPeople');
+    return [...hidden];
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    await _begin('deleteAccount');
+  }
+
+  @override
+  Future<List<AdminPost>> adminPosts({
+    required AdminSort sort,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    await _begin('adminPosts', {
+      'sort': sort,
+      'offset': offset,
+      'limit': limit,
+    });
+    return adminFeed.skip(offset).take(limit).toList();
+  }
+
+  @override
+  Future<void> adminSetHidden(String postId, bool hidden) async {
+    await _begin('adminSetHidden', {'postId': postId, 'hidden': hidden});
+  }
+
+  @override
+  Future<void> adminDeletePost(String postId) async {
+    await _begin('adminDeletePost', {'postId': postId});
+  }
+
+  @override
+  Future<String> adminResetName(String userId, {required bool lock}) async {
+    await _begin('adminResetName', {'userId': userId, 'lock': lock});
+    return 'Reader 4821';
+  }
+}
+
+/// A scriptable [CommunityAuth]. [signedInAs] pushes a session change, the way
+/// Supabase does on another device.
+class FakeCommunityAuth implements CommunityAuth {
+  FakeCommunityAuth({this.userId});
+
+  @override
+  String? userId;
+
+  @override
+  List<SignInProvider> providers = const [SignInProvider.google];
+
+  /// False models the user cancelling the sign-in sheet.
+  bool signedIn = true;
+
+  CommunityException? signInFailure;
+  CommunityException? signOutFailure;
+
+  final signIns = <SignInProvider>[];
+  int signOuts = 0;
+
+  final _changes = StreamController<String?>.broadcast();
+
+  @override
+  Stream<String?> get userIdChanges => _changes.stream;
+
+  @override
+  Future<bool> signIn(SignInProvider provider) async {
+    signIns.add(provider);
+    final failure = signInFailure;
+    if (failure != null) throw failure;
+    if (!signedIn) return false;
+    signedInAs('me');
+    return true;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    final failure = signOutFailure;
+    if (failure != null) throw failure;
+    signedInAs(null);
+  }
+
+  void signedInAs(String? id) {
+    userId = id;
+    _changes.add(id);
+  }
+}

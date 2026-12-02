@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app_controller.dart';
+import 'community/community_auth.dart';
 import 'community/community_config.dart';
+import 'community/community_controller.dart';
+import 'community/supabase_community_api.dart';
 import 'community/unavailable_on_5xx_client.dart';
 import 'data/local_store.dart';
 import 'data/reminder_channel.dart';
@@ -21,8 +26,19 @@ import 'ui/strings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final config = CommunityConfig.fromEnvironment();
-  if (config.isConfigured) await initCommunity(config);
-  await startApp(LocalStore.open);
+  final community = await initCommunity(config)
+      ? createCommunityController(config)
+      : null;
+  await startApp(LocalStore.open, community: community);
+}
+
+/// The real Community wiring, built once Supabase is up.
+CommunityController createCommunityController(CommunityConfig config) {
+  final client = Supabase.instance.client;
+  return CommunityController(
+    api: SupabaseCommunityApi((fn, params) => client.rpc(fn, params: params)),
+    auth: SupabaseCommunityAuth(client, config, defaultTargetPlatform),
+  );
 }
 
 /// Starts Community. False when this build has no settings or the server could
@@ -43,7 +59,10 @@ Future<bool> initCommunity(CommunityConfig config) async {
   }
 }
 
-Future<void> startApp(Future<LocalStore> Function() openStore) async {
+Future<void> startApp(
+  Future<LocalStore> Function() openStore, {
+  CommunityController? community,
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
   final LocalStore store;
   try {
@@ -67,7 +86,17 @@ Future<void> startApp(Future<LocalStore> Function() openStore) async {
     );
     return;
   }
-  runApp(MyApp(controller: createAppController(store)));
+  final app = MyApp(
+    controller: createAppController(store),
+    community: community,
+  );
+  runApp(app);
+  // Community is optional: a failed start must never stop the app launching.
+  unawaited(
+    app.community.start().catchError((Object error) {
+      debugPrint('Community is unavailable: $error');
+    }),
+  );
 }
 
 /// The production wiring: one controller per app launch, with the real
@@ -82,8 +111,10 @@ AppController createAppController(LocalStore store) => AppController(
 );
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, required this.controller});
+  MyApp({super.key, required this.controller, CommunityController? community})
+    : community = community ?? CommunityController.unconfigured();
   final AppController controller;
+  final CommunityController community;
 
   @override
   State<MyApp> createState() => _MyAppState();

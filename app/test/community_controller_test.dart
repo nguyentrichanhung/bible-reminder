@@ -1,0 +1,385 @@
+import 'dart:async';
+
+import 'package:bible_reminder/community/community_api.dart';
+import 'package:bible_reminder/community/community_auth.dart';
+import 'package:bible_reminder/community/community_controller.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes/fake_community.dart';
+
+FeedPost post(
+  String id, {
+  String author = 'u1',
+  Reaction? mine,
+  int amen = 0,
+}) => FeedPost(
+  id: id,
+  authorId: author,
+  authorName: 'Reader $author',
+  authorAvatar: 0,
+  code: 'set:peace',
+  createdAt: DateTime.utc(2026, 12, 2, 12),
+  counts: {Reaction.amen: amen, Reaction.wellDone: 0, Reaction.keepGoing: 0},
+  mine: mine,
+  isMine: author == 'me',
+);
+
+Profile reader() => Profile(
+  id: 'me',
+  name: 'Grace',
+  avatar: 2,
+  isAdmin: false,
+  nameLocked: false,
+  nameChangedAt: null,
+);
+
+void main() {
+  late FakeCommunityApi api;
+  late FakeCommunityAuth auth;
+
+  setUp(() {
+    api = FakeCommunityApi();
+    auth = FakeCommunityAuth();
+  });
+
+  Future<CommunityController> started() async {
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+    await controller.start();
+    return controller;
+  }
+
+  test('signed out still reads the feed', () async {
+    api.feedPosts = [post('p1'), post('p2')];
+
+    final controller = await started();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.posts.map((p) => p.id), ['p1', 'p2']);
+    expect(controller.postedCodes, isEmpty);
+    expect(api.count('myProfile'), 0);
+  });
+
+  test('unavailable server shows unavailable and refresh recovers', () async {
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+
+    expect(controller.state, CommunityState.unavailable);
+    expect(controller.posts, isEmpty);
+
+    api.failures.clear();
+    await controller.refresh();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.posts.map((p) => p.id), ['p1']);
+  });
+
+  test('first sign-in without a profile needs a profile, then member after saveProfile', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    expect(controller.state, CommunityState.signedOut);
+
+    expect(await controller.signIn(SignInProvider.google), isTrue);
+    expect(auth.signIns, [SignInProvider.google]);
+    expect(controller.state, CommunityState.needsProfile);
+    expect(controller.profile, isNull);
+    expect(controller.postedCodes, isEmpty);
+
+    await controller.saveProfile(name: 'Grace', avatar: 3);
+
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Grace');
+    expect(controller.profile?.avatar, 3);
+    expect(api.callsOf('setProfile').single.args, {
+      'name': 'Grace',
+      'avatar': 3,
+    });
+  });
+
+  test('saveProfile surfaces nameTooSoon with retryAt', () async {
+    final controller = await started();
+    final retryAt = DateTime.utc(2026, 12, 20);
+    api.failures['setProfile'] = CommunityException(
+      CommunityFailure.nameTooSoon,
+      retryAt: retryAt,
+    );
+
+    await expectLater(
+      controller.saveProfile(name: 'Grace', avatar: 1),
+      throwsA(
+        isA<CommunityException>().having((e) => e.retryAt, 'retryAt', retryAt),
+      ),
+    );
+    expect(controller.state, CommunityState.signedOut);
+
+    // The in-flight guard is released after a failure.
+    api.failures.clear();
+    await controller.saveProfile(name: 'Grace', avatar: 1);
+    expect(controller.state, CommunityState.member);
+  });
+
+  test('react is optimistic, toggles off, and rolls back on failure', () async {
+    api.feedPosts = [post('p1', amen: 2)];
+    final controller = await started();
+    final hold = Completer<void>();
+    api.holds['react'] = hold;
+
+    final first = controller.react('p1', Reaction.amen);
+    expect(controller.posts.single.counts[Reaction.amen], 3);
+    expect(controller.posts.single.mine, Reaction.amen);
+    hold.complete();
+    await first;
+
+    final second = controller.react('p1', Reaction.amen);
+    expect(controller.posts.single.counts[Reaction.amen], 2);
+    expect(controller.posts.single.mine, isNull);
+    await second;
+
+    // Back to 3 with mine amen, the state the failed call must restore.
+    await controller.react('p1', Reaction.amen);
+    expect(controller.posts.single.counts[Reaction.amen], 3);
+
+    final seen = <Reaction?>[];
+    controller.addListener(() => seen.add(controller.posts.single.mine));
+    api.failures['react'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    final failing = controller.react('p1', Reaction.wellDone);
+    expect(controller.posts.single.mine, Reaction.wellDone);
+    expect(controller.posts.single.counts[Reaction.wellDone], 1);
+    await expectLater(failing, throwsA(isA<CommunityException>()));
+
+    expect(seen, [Reaction.wellDone, Reaction.amen]);
+    expect(controller.posts.single.counts[Reaction.amen], 3);
+    expect(controller.posts.single.counts[Reaction.wellDone], 0);
+    expect(controller.posts.single.mine, Reaction.amen);
+  });
+
+  test('double react while in flight sends one call', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    final hold = Completer<void>();
+    api.holds['react'] = hold;
+
+    final first = controller.react('p1', Reaction.amen);
+    final second = controller.react('p1', Reaction.amen);
+    hold.complete();
+    await Future.wait([first, second]);
+
+    expect(api.count('react'), 1);
+    expect(controller.posts.single.counts[Reaction.amen], 1);
+  });
+
+  test('double share while in flight sends one call', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    final hold = Completer<void>();
+    api.holds['createPost'] = hold;
+
+    final first = controller.share('set:peace');
+    final second = controller.share('set:peace');
+    hold.complete();
+    await Future.wait([first, second]);
+
+    expect(api.count('createPost'), 1);
+    expect(controller.postedCodes, {'set:peace'});
+  });
+
+  test('double saveProfile while in flight sends one call', () async {
+    final controller = await started();
+    final hold = Completer<void>();
+    api.holds['setProfile'] = hold;
+
+    final first = controller.saveProfile(name: 'Grace', avatar: 1);
+    final second = controller.saveProfile(name: 'Grace', avatar: 1);
+    hold.complete();
+    await Future.wait([first, second]);
+
+    expect(api.count('setProfile'), 1);
+    expect(controller.state, CommunityState.member);
+  });
+
+  test('hidePerson removes every loaded post by that author', () async {
+    api.feedPosts = [
+      post('p1', author: 'u2'),
+      post('p2', author: 'u3'),
+      post('p3', author: 'u2'),
+    ];
+    final controller = await started();
+
+    await controller.hidePerson('u2');
+
+    expect(controller.posts.map((p) => p.id), ['p2']);
+    expect(api.callsOf('hidePerson').single.args, {'userId': 'u2'});
+  });
+
+  test(
+    "loadMore pages with the last post's cursor and stops when a page is short",
+    () async {
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+      final controller = await started();
+      expect(controller.posts, hasLength(20));
+      expect(controller.hasMore, isTrue);
+
+      final hold = Completer<void>();
+      api.holds['feed'] = hold;
+      final more = controller.loadMore();
+      expect(controller.loadingMore, isTrue);
+      expect(controller.posts, hasLength(20));
+      hold.complete();
+      await more;
+
+      expect(controller.posts, hasLength(40));
+      expect(controller.loadingMore, isFalse);
+      final cursors = [
+        for (final call in api.callsOf('feed')) call.args['before'],
+      ];
+      expect(cursors.last, isA<FeedCursor>().having((c) => c.id, 'id', 'p20'));
+
+      await controller.loadMore();
+      expect(controller.posts, hasLength(45));
+      expect(controller.hasMore, isFalse);
+
+      await controller.loadMore();
+      expect(api.count('feed'), 3);
+    },
+  );
+
+  test(
+    'share adds to postedCodes; alreadyPosted is treated as shared',
+    () async {
+      api.feedPosts = [post('p1')];
+      auth.userId = 'me';
+      api.profile = reader();
+      api.postCodes = {'set:peace'};
+      final controller = await started();
+      expect(controller.state, CommunityState.member);
+      expect(controller.postedCodes, {'set:peace'});
+
+      await controller.share('set:light');
+
+      expect(controller.postedCodes, {'set:peace', 'set:light'});
+      expect(api.callsOf('createPost').single.args, {'code': 'set:light'});
+
+      api.failures['createPost'] = const CommunityException(
+        CommunityFailure.alreadyPosted,
+      );
+      await controller.share('hours:100');
+
+      expect(controller.postedCodes, contains('hours:100'));
+      expect(controller.state, CommunityState.member);
+    },
+  );
+
+  test(
+    'a signedOut failure anywhere drops to signedOut and keeps the feed',
+    () async {
+      api.feedPosts = [post('p1'), post('p2')];
+      auth.userId = 'me';
+      api.profile = reader();
+      api.postCodes = {'set:peace'};
+      final controller = await started();
+      expect(controller.state, CommunityState.member);
+
+      // A failing sign-out must not stop the local session from ending.
+      auth.signOutFailure = const CommunityException(
+        CommunityFailure.unavailable,
+      );
+      api.failures['react'] = const CommunityException(
+        CommunityFailure.signedOut,
+      );
+
+      await expectLater(
+        controller.react('p1', Reaction.amen),
+        throwsA(
+          isA<CommunityException>().having(
+            (e) => e.failure,
+            'failure',
+            CommunityFailure.signedOut,
+          ),
+        ),
+      );
+
+      expect(controller.state, CommunityState.signedOut);
+      expect(controller.profile, isNull);
+      expect(controller.postedCodes, isEmpty);
+      expect(controller.posts.map((p) => p.id), ['p1', 'p2']);
+      expect(auth.signOuts, 1);
+    },
+  );
+
+  test('a session change loads the profile, and losing it signs out', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    expect(controller.state, CommunityState.signedOut);
+
+    api.profile = reader();
+    api.postCodes = {'set:peace'};
+    auth.signedInAs('me');
+    await pumpEventQueue();
+
+    expect(controller.state, CommunityState.member);
+    expect(controller.profile?.name, 'Grace');
+    expect(controller.postedCodes, {'set:peace'});
+
+    auth.signedInAs(null);
+    await pumpEventQueue();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(controller.postedCodes, isEmpty);
+  });
+
+  test('deleteAccount calls the API once then signs out', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+    final hold = Completer<void>();
+    api.holds['deleteAccount'] = hold;
+
+    final first = controller.deleteAccount();
+    final second = controller.deleteAccount();
+    hold.complete();
+    await Future.wait([first, second]);
+
+    expect(api.count('deleteAccount'), 1);
+    expect(auth.signOuts, 1);
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(controller.posts, hasLength(1));
+  });
+
+  test('unconfigured controller ignores every action', () async {
+    final controller = CommunityController.unconfigured();
+    addTearDown(controller.dispose);
+
+    await controller.start();
+    await controller.refresh();
+    await controller.loadMore();
+    expect(await controller.signIn(SignInProvider.google), isFalse);
+    await controller.saveProfile(name: 'Grace', avatar: 0);
+    await controller.react('p1', Reaction.amen);
+    await controller.hidePost('p1');
+    await controller.hidePerson('u1');
+    await controller.deletePost('p1');
+    await controller.share('set:peace');
+    await controller.signOut();
+    await controller.deleteAccount();
+
+    expect(controller.state, CommunityState.unconfigured);
+    expect(controller.posts, isEmpty);
+    expect(controller.profile, isNull);
+    expect(controller.postedCodes, isEmpty);
+    expect(controller.providers, isEmpty);
+    expect(controller.hasMore, isFalse);
+    expect(controller.loadingMore, isFalse);
+  });
+}
