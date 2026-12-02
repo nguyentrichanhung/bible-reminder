@@ -203,6 +203,9 @@ class CommunityController extends ChangeNotifier {
       page = await api.feed(limit: _pageSize);
     } catch (error) {
       _firstPageDone(feed);
+      // A first page a newer feed replaced reports nothing, not even a
+      // sign-out; the newer one settles the state.
+      if (_gone(feed: feed)) return;
       if (error is CommunityException &&
           error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
@@ -271,6 +274,7 @@ class CommunityController extends ChangeNotifier {
       page = await api.feed(limit: _pageSize);
     } on CommunityException catch (error) {
       _firstPageDone(feed);
+      if (_gone(feed: feed)) return;
       if (error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
       } else if (!_gone(feed: feed)) {
@@ -334,9 +338,9 @@ class CommunityController extends ChangeNotifier {
       _keep(page, add: true);
     } on CommunityException catch (error) {
       // The loaded pages and the state stay; the screen shows the failure.
-      if (_disposed) return;
-      if (await _lostSession(account, error)) return;
+      // A page a newer feed replaced reports nothing, not even a sign-out.
       if (_gone(feed: feed)) return;
+      if (await _lostSession(account, error)) return;
       rethrow;
     } finally {
       // Only the page that still owns the current feed may free its latch.
@@ -907,7 +911,9 @@ class CommunityController extends ChangeNotifier {
   Future<void> _reload(int account) async {
     final api = _api;
     if (api == null || _startFuture == null) return;
-    final feed = _feed;
+    // The reload owns its first page: a refresh or a page already out for
+    // this feed is superseded by it.
+    final feed = _newFeed();
     try {
       final page = await api.feed(limit: _pageSize);
       _firstPageDone(feed);
@@ -921,7 +927,9 @@ class CommunityController extends ChangeNotifier {
       final lost = await _lostSession(account, error);
       // A member whose page failed sees cantReach; a session that is gone
       // keeps its join tile.
-      if (!lost && _auth!.userId != null && !_gone(account: account)) {
+      if (!lost &&
+          _auth!.userId != null &&
+          !_gone(account: account, feed: feed)) {
         _state = CommunityState.unavailable;
         _notify();
       }

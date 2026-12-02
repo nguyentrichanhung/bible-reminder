@@ -1918,4 +1918,48 @@ void main() {
     expect(await signingIn, isTrue);
     expect(controller.state, CommunityState.member);
   });
+  test('a superseded page that reports signedOut ends nothing', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    final old = api.holdNext('feed');
+
+    final first = controller.refresh();
+    await pumpEventQueue();
+    await controller.refresh();
+    api.failNext('feed', const CommunityException(CommunityFailure.signedOut));
+    old.complete();
+    await first;
+
+    expect(controller.state, CommunityState.member);
+    expect(auth.signOuts, 0);
+    expect(controller.posts.map((p) => p.id), ['p1']);
+  });
+
+  test('an account reload owns the first page against a refresh', () async {
+    api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    final profileHold = api.holdNext('myProfile');
+    api.profile = reader(id: 'b', name: 'Bob');
+    auth.signedInAs('b');
+    await pumpEventQueue();
+    await controller.refresh();
+
+    final reloadHold = api.holdNext('feed');
+    profileHold.complete();
+    await pumpEventQueue();
+    final feeds = api.count('feed');
+    await controller.loadMore();
+    // The account's own first page is on its way; no page leaves before it.
+    expect(api.count('feed'), feeds);
+
+    reloadHold.complete();
+    await pumpEventQueue();
+    await controller.loadMore();
+    expect(api.count('feed'), feeds + 1);
+    expect(controller.posts.map((p) => p.id).toSet(), hasLength(40));
+  });
 }
