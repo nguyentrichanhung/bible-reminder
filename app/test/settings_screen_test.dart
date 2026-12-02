@@ -509,6 +509,24 @@ void main() {
     expect(find.text(S.community), findsNothing);
   });
 
+  testWidgets('a confirmation another account outlived deletes nothing', (
+    tester,
+  ) async {
+    api.profile = reader();
+    final communityController = community(userId: 'me');
+    await show(tester, community: communityController);
+
+    await tapRow(tester, S.deleteAccount);
+    expect(find.text(S.deleteTitle), findsOneWidget);
+    // Another account signs in while the question is still open.
+    auth.signedInAs('b');
+    await tester.pump();
+    await tester.tap(find.text(S.deleteAccount).last);
+    await tester.pumpAndSettle();
+
+    expect(api.count('deleteAccount'), 0);
+  });
+
   testWidgets('cancel keeps the account', (tester) async {
     api.profile = reader();
     final communityController = community(userId: 'me');

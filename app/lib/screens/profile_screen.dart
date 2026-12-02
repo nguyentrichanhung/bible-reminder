@@ -6,6 +6,7 @@ import '../ui/editorial_theme.dart';
 import '../ui/format.dart';
 import '../ui/strings.dart';
 import '../ui/widgets/avatar.dart';
+import 'community_bound.dart';
 
 const _minName = 2, _maxName = 24;
 
@@ -19,7 +20,8 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen>
+    with CommunityBound<ProfileScreen> {
   late final TextEditingController _name;
   late int _avatar;
   late bool _locked;
@@ -37,6 +39,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String get _trimmed => _name.text.trim();
   int get _count => _trimmed.runes.length;
   bool get _valid => _count >= _minName && _count <= _maxName;
+
+  @override
+  CommunityController get community => widget.controller;
 
   @override
   void initState() {
@@ -83,17 +88,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     }
     try {
-      await widget.controller.saveProfile(name: _trimmed, avatar: _avatar);
-      if (mounted) Navigator.of(context).pop(true);
+      final saved = await widget.controller.saveProfile(
+        name: _trimmed,
+        avatar: _avatar,
+      );
+      // A save the account moved on from saved nothing here; the screen is
+      // already closing with that account.
+      if (!mounted || !stillOwner) return;
+      if (!saved) {
+        setState(() => _saving = false);
+        return;
+      }
+      Navigator.of(context).pop(true);
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (error.failure == CommunityFailure.signedOut) {
         // The session is gone, so Settings no longer shows its Community
-        // section; going back is more honest than a reachability line. The
-        // current-route guard keeps a second failure from popping Settings.
-        if (ModalRoute.of(context)?.isCurrent ?? false) {
-          Navigator.of(context).pop();
-        }
+        // section; going back is more honest than a reachability line.
+        leave();
         return;
       }
       if (error.failure == CommunityFailure.nameLocked) {

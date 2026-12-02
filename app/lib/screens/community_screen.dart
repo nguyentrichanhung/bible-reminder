@@ -298,7 +298,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
   Future<void> _onMenu(FeedPost post, _PostAction action) async {
     switch (action) {
       case _PostAction.delete:
-        if (await _confirmDelete() && mounted) {
+        // The confirmation is for the account that opened it.
+        final account = _controller.generation;
+        if (await _confirmDelete() &&
+            mounted &&
+            _controller.generation == account) {
           await _act(() => _controller.deletePost(post.id));
         }
       case _PostAction.hidePost:

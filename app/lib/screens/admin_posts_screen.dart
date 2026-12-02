@@ -9,6 +9,7 @@ import '../ui/editorial_theme.dart';
 import '../ui/format.dart';
 import '../ui/strings.dart';
 import '../ui/widgets/segmented_pill.dart';
+import 'community_bound.dart';
 
 /// How far from the end of the list the next page starts loading.
 const _loadMoreDistance = 600.0;
@@ -34,7 +35,8 @@ class AdminPostsScreen extends StatefulWidget {
   State<AdminPostsScreen> createState() => _AdminPostsScreenState();
 }
 
-class _AdminPostsScreenState extends State<AdminPostsScreen> {
+class _AdminPostsScreenState extends State<AdminPostsScreen>
+    with CommunityBound<AdminPostsScreen> {
   final _scroll = ScrollController();
 
   AdminSort _sort = AdminSort.newest;
@@ -62,9 +64,8 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
   /// that is still on its way.
   Future<void> _chain = Future.value();
 
-  /// Set once the screen is leaving, so a second failure cannot close the page
-  /// behind it.
-  bool _leaving = false;
+  @override
+  CommunityController get community => widget.community;
 
   @override
   void initState() {
@@ -99,7 +100,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     return _serial(() async {
       // A page queued behind a failed one is dropped once this screen is
       // leaving with it (item 7).
-      if (!mounted || _leaving || generation != _generation) return;
+      if (!mounted || leaving || generation != _generation) return;
       final List<AdminPost> page;
       try {
         page = await widget.community.adminPosts(sort: _sort);
@@ -115,12 +116,12 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
         _report(S.cantReach);
         return;
       } catch (_) {
-        if (!mounted || generation != _generation) return;
+        if (!mounted || leaving || generation != _generation) return;
         setState(() => _failed = true);
         _report(S.cantReach);
         return;
       }
-      if (!mounted || generation != _generation) return;
+      if (!mounted || leaving || generation != _generation) return;
       setState(() {
         _rows = page;
         _fetched = page.length;
@@ -135,7 +136,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     final generation = _generation;
     setState(() => _loadingMore = true);
     return _serial(() async {
-      if (!mounted || _leaving || generation != _generation) return;
+      if (!mounted || leaving || generation != _generation) return;
       final List<AdminPost> page;
       try {
         // The offset is read here, after any delete already queued, so a
@@ -154,12 +155,12 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
         _report(S.cantReach);
         return;
       } catch (_) {
-        if (!mounted || generation != _generation) return;
+        if (!mounted || leaving || generation != _generation) return;
         setState(() => _loadingMore = false);
         _report(S.cantReach);
         return;
       }
-      if (!mounted || generation != _generation) return;
+      if (!mounted || leaving || generation != _generation) return;
       setState(() {
         _rows = _append(_rows ?? const <AdminPost>[], page);
         _fetched += page.length;
@@ -193,7 +194,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
   Future<void> _hide(AdminPost post) => _run(post.id, () async {
     final hidden = !post.hiddenByAdmin;
     await widget.community.adminSetHidden(post.id, hidden);
-    if (!mounted) return;
+    if (!mounted || leaving) return;
     setState(() {
       _rows = [
         for (final row in _rows ?? const <AdminPost>[])
@@ -204,10 +205,10 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
 
   Future<void> _delete(AdminPost post) async {
     if (!await _confirm(S.deletePostConfirm, S.delete)) return;
-    if (!mounted) return;
+    if (!mounted || !stillOwner) return;
     await _run(post.id, () async {
       await widget.community.adminDeletePost(post.id);
-      if (!mounted) return;
+      if (!mounted || leaving) return;
       final rows = _rows ?? const <AdminPost>[];
       final kept = [
         for (final row in rows)
@@ -225,13 +226,13 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
 
   Future<void> _resetName(AdminPost post, {required bool lock}) async {
     if (lock && !await _confirm(S.lockConfirm, S.lockName)) return;
-    if (!mounted) return;
+    if (!mounted || !stillOwner) return;
     await _run(post.authorId, () async {
       final name = await widget.community.adminResetName(
         post.authorId,
         lock: lock,
       );
-      if (!mounted) return;
+      if (!mounted || leaving) return;
       setState(() {
         _rows = [
           for (final row in _rows ?? const <AdminPost>[])
@@ -254,7 +255,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     try {
       // A queued action is dropped once the admin has left or been revoked.
       await _serial(() async {
-        if (!mounted || _leaving) return;
+        if (!mounted || leaving) return;
         await action();
       });
     } on CommunityException catch (error) {
@@ -309,12 +310,7 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
         error.failure != CommunityFailure.notAllowed) {
       return false;
     }
-    if (_leaving) return true;
-    _leaving = true;
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isActive) return true;
-    Navigator.of(context).popUntil((page) => page == route);
-    Navigator.of(context).pop();
+    leave();
     return true;
   }
 

@@ -267,6 +267,30 @@ void main() {
     expect(result.value, isNull);
   });
 
+  testWidgets('another account closes the editor and its save lands nowhere', (
+    tester,
+  ) async {
+    final controller = await member();
+    final result = await openProfile(tester, controller);
+    final hold = api.holdNext('setProfile');
+    await tester.enterText(find.byType(TextField), 'Ruth');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pump();
+
+    // The editor belongs to the account that opened it.
+    api.profile = null;
+    auth.signedInAs('b');
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileScreen), findsNothing);
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(result.value, isNull);
+    expect(controller.profile, isNull);
+    expect(api.callsOf('setProfile').single.caller, 'me');
+  });
+
   testWidgets('a double tap saves once', (tester) async {
     final controller = await member();
     await openProfile(tester, controller);

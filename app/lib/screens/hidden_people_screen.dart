@@ -6,6 +6,7 @@ import '../ui/editorial_theme.dart';
 import '../ui/strings.dart';
 import '../ui/widgets/avatar.dart';
 import '../ui/widgets/share_pill.dart';
+import 'community_bound.dart';
 
 final _strong = TypeStyles.weighted(TypeStyles.body, FontWeight.w500);
 
@@ -25,48 +26,35 @@ class HiddenPeopleScreen extends StatefulWidget {
   State<HiddenPeopleScreen> createState() => _HiddenPeopleScreenState();
 }
 
-class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
+class _HiddenPeopleScreenState extends State<HiddenPeopleScreen>
+    with CommunityBound<HiddenPeopleScreen> {
   List<HiddenPerson>? _people;
   bool _failed = false;
-
-  /// The account this list was opened for (R26a), read before anything can
-  /// change it.
-  late final int _generation;
 
   /// The rows whose unhide is in flight, so each pill disables itself.
   final _unhiding = <String>{};
 
   @override
-  void initState() {
-    super.initState();
-    _generation = widget.community.generation;
-    widget.community.addListener(_checkIdentity);
-    _load();
-  }
+  CommunityController get community => widget.community;
 
   @override
-  void dispose() {
-    widget.community.removeListener(_checkIdentity);
-    super.dispose();
-  }
-
-  /// One person's hidden list is not another's: a new identity closes the page
-  /// rather than showing it (R26a).
-  void _checkIdentity() {
-    if (widget.community.generation != _generation) _close();
+  void initState() {
+    super.initState();
+    _load();
   }
 
   Future<void> _load() async {
     try {
       final people = await widget.community.hiddenPeople();
-      if (!mounted || widget.community.generation != _generation) return;
+      // One person's hidden list is not another's (R26a).
+      if (!mounted || !stillOwner) return;
       setState(() => _people = people);
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (error.failure == CommunityFailure.signedOut) {
         // The session is gone, so Settings no longer shows its Community
         // section; going back is more honest than a reachability line.
-        _close();
+        leave();
         return;
       }
       setState(() => _failed = true);
@@ -81,13 +69,6 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Goes back once when this list no longer belongs here: the session was
-  /// revoked or another account took over. A second failing request must not
-  /// pop the page behind this one.
-  void _close() {
-    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
-  }
-
   /// Removes the row only once the server took the unhide; a failure keeps it
   /// so the tap can be tried again.
   Future<void> _unhide(HiddenPerson person) async {
@@ -98,7 +79,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (error.failure == CommunityFailure.signedOut) {
-        _close();
+        leave();
       } else {
         _report(S.cantReach);
       }
@@ -109,7 +90,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
     } finally {
       if (mounted) setState(() => _unhiding.remove(person.id));
     }
-    if (!mounted) return;
+    if (!mounted || !stillOwner) return;
     setState(() {
       _people = [
         for (final row in _people ?? const <HiddenPerson>[])

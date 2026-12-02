@@ -33,8 +33,11 @@ class AlbumScreen extends StatefulWidget {
 }
 
 class _AlbumScreenState extends State<AlbumScreen> {
-  /// Codes with a share in flight, so their pill stays disabled until it ends.
+  /// Shares in flight, keyed by account and code, so their pill stays disabled
+  /// until it ends and an old account's share never holds the next one's.
   final _sharing = <String>{};
+
+  String _key(String code) => '${widget.community.generation}/$code';
 
   @override
   void initState() {
@@ -53,12 +56,13 @@ class _AlbumScreenState extends State<AlbumScreen> {
   }
 
   Future<void> _share(String code) async {
-    if (!_sharing.add(code)) return;
+    final key = _key(code);
+    if (!_sharing.add(key)) return;
     setState(() {});
     try {
       await shareMilestone(context, widget.community, code);
     } finally {
-      _sharing.remove(code);
+      _sharing.remove(key);
       if (mounted) setState(() {});
     }
   }
@@ -112,7 +116,7 @@ class _AlbumScreenState extends State<AlbumScreen> {
                   milestone: milestone,
                   album: album,
                   community: widget.community,
-                  sharing: _sharing.contains(milestone.code),
+                  sharing: _sharing.contains(_key(milestone.code)),
                   onShare: () => _share(milestone.code),
                 ),
             ],

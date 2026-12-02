@@ -40,7 +40,10 @@ void main() {
 
   /// Pushes the screen from a host page, the way Settings opens it, so a
   /// revoked admin can be seen going back.
-  Future<CommunityController> show(WidgetTester tester) async {
+  Future<CommunityController> show(
+    WidgetTester tester, {
+    bool settle = true,
+  }) async {
     final controller = CommunityController(api: api, auth: auth);
     addTearDown(controller.dispose);
     await tester.pumpWidget(
@@ -63,7 +66,12 @@ void main() {
       ),
     );
     await tester.tap(find.text('open admin posts'));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
     return controller;
   }
 
@@ -336,6 +344,26 @@ void main() {
     expect(find.byType(AdminPostsScreen), findsNothing);
     expect(find.text(S.cantReach), findsNothing);
     expect(find.text('open admin posts'), findsOneWidget);
+  });
+
+  testWidgets('another account closes All posts before its page lands', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    api.adminFeed = [adminPost('p0', name: 'Hidden Reader')];
+    final page = api.holdNext('adminPosts');
+    final controller = await show(tester, settle: false);
+    await controller.start();
+
+    // The admin list belongs to the account that opened it.
+    auth.signedInAs('b');
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminPostsScreen), findsNothing);
+
+    page.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Hidden Reader'), findsNothing);
+    expect(api.count('adminPosts'), 1);
   });
 
   testWidgets('a revoked page still closes after a sort switch', (

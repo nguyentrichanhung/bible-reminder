@@ -137,6 +137,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _deleteAccount() async {
     if (_deleting) return;
+    // The confirmation is for the account that opened it; a change while it is
+    // open cancels it.
+    final account = _community.generation;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -156,6 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    if (_community.generation != account) return;
     setState(() => _deleting = true);
     try {
       await _community.deleteAccount();
