@@ -148,17 +148,24 @@ begin
     raise exception 'bad_kind';
   end if;
 
-  -- A post deleted a moment ago is not an error.
-  if not exists (select 1 from posts p where p.id = p_post) then
+  -- A post deleted a moment ago is not an error. FOR KEY SHARE makes a concurrent delete
+  -- wait for this transaction, so the write below cannot lose its parent row.
+  perform 1 from posts p where p.id = p_post for key share;
+  if not found then
     return;
   end if;
 
-  if p_kind is null then
-    delete from reactions r where r.post = p_post and r.member = v_uid;
-  else
-    insert into reactions (post, member, kind) values (p_post, v_uid, p_kind)
-    on conflict (post, member) do update set kind = excluded.kind;
-  end if;
+  begin
+    if p_kind is null then
+      delete from reactions r where r.post = p_post and r.member = v_uid;
+    else
+      insert into reactions (post, member, kind) values (p_post, v_uid, p_kind)
+      on conflict (post, member) do update set kind = excluded.kind;
+    end if;
+  exception when foreign_key_violation then
+    -- A parent row was deleted concurrently; the account or post is gone either way.
+    return;
+  end;
 end;
 $$;
 
@@ -171,9 +178,17 @@ begin
     raise exception 'not_signed_in';
   end if;
 
-  insert into post_hides (member, post)
-  select v_uid, p.id from posts p where p.id = p_post
-  on conflict (member, post) do nothing;
+  perform 1 from posts p where p.id = p_post for key share;
+  if not found then
+    return;
+  end if;
+
+  begin
+    insert into post_hides (member, post) values (v_uid, p_post)
+    on conflict (member, post) do nothing;
+  exception when foreign_key_violation then
+    return;
+  end;
 end;
 $$;
 
@@ -190,9 +205,17 @@ begin
     raise exception 'not_allowed';
   end if;
 
-  insert into person_hides (member, hidden)
-  select v_uid, p.id from profiles p where p.id = p_user
-  on conflict (member, hidden) do nothing;
+  perform 1 from profiles p where p.id = p_user for key share;
+  if not found then
+    return;
+  end if;
+
+  begin
+    insert into person_hides (member, hidden) values (v_uid, p_user)
+    on conflict (member, hidden) do nothing;
+  exception when foreign_key_violation then
+    return;
+  end;
 end;
 $$;
 

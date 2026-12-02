@@ -109,4 +109,99 @@ if ! grep -q 'name_locked' <<<"$blocked"; then
 fi
 echo "PASS set_profile waits for the row lock"
 
+# react must hold the post row before writing: a concurrent delete by the author waits for the
+# reaction to commit, then both succeed and the cascade removes the reaction.
+race_user=9ace0000-0000-4000-8000-000000000001
+race_post=9ace0000-0000-4000-8000-000000000002
+race_post2=9ace0000-0000-4000-8000-000000000003
+docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q <<SQL
+insert into auth.users (id, email) values ('$race_user', 'racer@example.com');
+insert into profiles (id, name, avatar) values ('$race_user', 'Racer', 0);
+insert into posts (id, author, code) values ('$race_post', '$race_user', 'painting:seed');
+insert into posts (id, author, code) values ('$race_post2', '$race_user', 'painting:sea');
+SQL
+
+# Usage: race <post> <kind as a SQL literal> <marker>. Session 1 holds a transaction open in
+# react and commits only after session 2's delete_post is blocked by it.
+race() {
+  local post=$1 kind=$2 marker=$3 reactor deleted left
+
+  docker exec "$container" rm -f "$marker"
+  docker exec -i "$container" psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null <<SQL &
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"$race_user"}';
+select react('$post', $kind);
+reset role;
+\! touch $marker
+-- Commit only once the delete is actually blocked by this backend, 10 s at most.
+do \$\$
+declare i int;
+begin
+  for i in 1..100 loop
+    if exists (
+      select 1 from pg_locks w
+      where not w.granted
+        and w.pid <> pg_backend_pid()
+        and pg_blocking_pids(w.pid) @> array[pg_backend_pid()]
+    ) then
+      return;
+    end if;
+    perform pg_sleep(0.1);
+  end loop;
+  raise exception 'the delete never waited on the reaction';
+end \$\$;
+commit;
+SQL
+  reactor=$!
+
+  for _ in $(seq 1 100); do
+    if docker exec "$container" test -f "$marker"; then break; fi
+    sleep 0.1
+  done
+  if ! docker exec "$container" test -f "$marker"; then
+    echo "the reaction on $post never started" >&2
+    exit 1
+  fi
+
+  deleted=$(docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -tA 2>&1 <<SQL
+begin;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"$race_user"}';
+select delete_post('$post');
+commit;
+SQL
+  ) || true
+  if ! wait "$reactor"; then
+    echo "react on $post failed; the delete never waited for it" >&2
+    exit 1
+  fi
+  if grep -q ERROR <<<"$deleted"; then
+    echo "the delete of $post errored after waiting on react: $deleted" >&2
+    exit 1
+  fi
+
+  left=$(docker exec -i "$container" psql -U postgres -d postgres -tA <<SQL
+select (select count(*) from posts where id = '$post')
+     || '/' || (select count(*) from reactions where post = '$post');
+SQL
+  )
+  if [ "$left" != "0/0" ]; then
+    echo "the deleted post $post left $left post/reaction rows" >&2
+    exit 1
+  fi
+}
+
+race "$race_post" "'amen'" /tmp/br-sql-react-lock
+echo "PASS react waits for the post row lock"
+
+# The uncommitted reaction row blocks the cascade delete by itself, so the race above passes
+# with or without the post lock. This one writes no reaction, so only the post row lock can
+# hold the delete back: remove it and session 2 never waits.
+race "$race_post2" null /tmp/br-sql-noreact-lock
+echo "PASS react locks the post even when it writes nothing"
+
+docker exec -i "$container" psql -U postgres -d postgres -q \
+  -c "delete from auth.users where id = '$race_user'" >/dev/null
+
 echo "ALL SQL TESTS PASSED"
