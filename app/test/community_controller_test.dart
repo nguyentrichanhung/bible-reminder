@@ -764,6 +764,44 @@ void main() {
   });
 
   test(
+    'a page from the previous feed does not free the new feed latch',
+    () async {
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+
+      final stale = api.holdNext('feed');
+      final paging = controller.loadMore();
+      await pumpEventQueue();
+
+      // Another account replaces the feed while the old page is still out.
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('q$i')];
+      api.profile = reader(id: 'b', name: 'Bob');
+      auth.signedInAs('b');
+      await pumpEventQueue();
+      expect(controller.posts, hasLength(20));
+
+      final held = api.holdNext('feed');
+      final more = controller.loadMore();
+      await pumpEventQueue();
+      expect(controller.loadingMore, isTrue);
+
+      // The old page lands: it must not reopen paging for the new feed.
+      stale.complete();
+      await paging;
+      expect(controller.loadingMore, isTrue);
+
+      await controller.loadMore();
+      expect(api.count('feed'), 4);
+
+      held.complete();
+      await more;
+      expect(controller.posts, hasLength(40));
+    },
+  );
+
+  test(
     'a refresh that finishes after a page keeps the refreshed feed',
     () async {
       api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];

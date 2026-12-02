@@ -307,8 +307,11 @@ class CommunityController extends ChangeNotifier {
       if (_gone(feed: feed)) return;
       rethrow;
     } finally {
-      _loadingMore = false;
-      _notify();
+      // Only the page that still owns the current feed may free its latch.
+      if (!_gone(feed: feed)) {
+        _loadingMore = false;
+        _notify();
+      }
     }
   }
 
