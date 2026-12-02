@@ -750,6 +750,51 @@ void main() {
     expect(api.count('feed'), 1);
   });
 
+  test(
+    'a failed hide does not bring back a post another hide removed',
+    () async {
+      api.feedPosts = [
+        post('p1', author: 'u2'),
+        post('p2', author: 'u2'),
+        post('p3', author: 'u3'),
+      ];
+      final controller = await started();
+      final hold = api.holdNext('hidePost');
+
+      final hiding = controller.hidePost('p1');
+      await pumpEventQueue();
+      await controller.hidePerson('u2');
+      expect(controller.posts.map((p) => p.id), ['p3']);
+
+      api.failures['hidePost'] = const CommunityException(
+        CommunityFailure.unavailable,
+      );
+      hold.complete();
+      await expectLater(hiding, throwsA(isA<CommunityException>()));
+
+      expect(controller.posts.map((p) => p.id), ['p3']);
+      // A failed removal never reloads the feed.
+      expect(api.count('feed'), 1);
+    },
+  );
+
+  test('a failed hide puts back only its own rows', () async {
+    api.feedPosts = [post('p1', author: 'u2'), post('p2', author: 'u3')];
+    final controller = await started();
+    api.failures['hidePost'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    await expectLater(
+      controller.hidePost('p1'),
+      throwsA(isA<CommunityException>()),
+    );
+
+    expect(controller.posts.map((p) => p.id), ['p1', 'p2']);
+    await controller.hidePerson('u2');
+    expect(controller.posts.map((p) => p.id), ['p2']);
+  });
+
   test('a failed react restores its post and leaves a hide in place', () async {
     api.feedPosts = [post('p1', amen: 2), post('p2')];
     final controller = await started();

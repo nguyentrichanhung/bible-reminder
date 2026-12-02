@@ -40,7 +40,18 @@ class CommunityController extends ChangeNotifier {
   Profile? get profile => _profile;
 
   final _posts = <FeedPost>[];
-  List<FeedPost> get posts => List.unmodifiable(_posts);
+
+  /// The feed minus the rows a removal took out: [ _hidden ] for removals that
+  /// finished and [_pendingRemoval] for those still on their way, so overlapping
+  /// removals each keep only their own rows out (R28).
+  List<FeedPost> get posts => List.unmodifiable([
+    for (final post in _posts)
+      if (!_hidden.contains(post.id) && !_pendingRemoval.containsKey(post.id))
+        post,
+  ]);
+
+  final _hidden = <String>{};
+  final _pendingRemoval = <String, int>{};
 
   /// The last row of the last page, so paging survives posts leaving the feed.
   FeedCursor? _cursor;
@@ -535,31 +546,45 @@ class CommunityController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// An optimistic removal: the list changes first, and only the posts this
-  /// action took out come back when the server refuses.
+  /// An optimistic removal: its rows leave the feed first, and only those come
+  /// back when the server refuses (R28).
   Future<void> _remove(
     bool Function(FeedPost post) matches,
     Future<void> Function() call,
   ) async {
     if (_api == null) return;
     final account = _account;
-    final removed = [
-      for (var i = 0; i < _posts.length; i++)
-        if (matches(_posts[i])) (i, _posts[i]),
+    final ids = [
+      for (final post in _posts)
+        if (matches(post)) post.id,
     ];
-    _posts.removeWhere(matches);
+    for (final id in ids) {
+      _pendingRemoval[id] = (_pendingRemoval[id] ?? 0) + 1;
+    }
     _notify();
     try {
       await call();
+      _hidden.addAll(ids);
     } on CommunityException catch (error) {
       if (_disposed) return;
       final lost = await _lostSession(account, error);
+      _release(ids);
       // Only the account that started the removal puts its rows back (R27).
-      if (!lost && !_gone(account: account)) {
-        _putBack(removed);
-        _notify();
-      }
+      if (!lost && !_gone(account: account)) _notify();
       rethrow;
+    }
+    _release(ids);
+  }
+
+  /// Ends this removal's hold on [ids], leaving the rows [ _hidden ] took out.
+  void _release(List<String> ids) {
+    for (final id in ids) {
+      final count = (_pendingRemoval[id] ?? 1) - 1;
+      if (count > 0) {
+        _pendingRemoval[id] = count;
+      } else {
+        _pendingRemoval.remove(id);
+      }
     }
   }
 
@@ -581,21 +606,15 @@ class CommunityController extends ChangeNotifier {
     );
   }
 
-  /// Puts [removed] back at their original spots, newest page first, skipping
-  /// any post that came back another way.
-  void _putBack(List<(int, FeedPost)> removed) {
-    for (final (index, post) in removed) {
-      if (_posts.any((loaded) => loaded.id == post.id)) continue;
-      _posts.insert(index > _posts.length ? _posts.length : index, post);
-    }
-  }
-
   /// Replaces the feed with [page], or appends it, and remembers whether the
   /// server has more and where the next page starts.
   void _keep(List<FeedPost> page, {bool add = false}) {
     if (!add) {
       _posts.clear();
       _cursor = null;
+      // The server leaves finished removals out of a fresh page, so only the
+      // removals still on their way stay off it.
+      _hidden.clear();
     }
     _posts.addAll(page);
     _hasMore = page.length == _pageSize;
@@ -708,6 +727,8 @@ class CommunityController extends ChangeNotifier {
   void _dropFeed() {
     _feed++;
     _posts.clear();
+    _hidden.clear();
+    _pendingRemoval.clear();
     _cursor = null;
     _hasMore = false;
     _loadingMore = false;
