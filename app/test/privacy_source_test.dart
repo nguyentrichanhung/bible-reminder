@@ -18,11 +18,17 @@ const _pureApiFile = 'lib/community/community_api.dart';
 /// only to import supabase_flutter for `Supabase.initialize` (Task 5).
 const _mainFile = 'lib/main.dart';
 
+/// The one network import `lib/main.dart` is allowed, and only as an import.
+const _permittedMainImport =
+    "import 'package:supabase_flutter/supabase_flutter.dart';";
+
 /// Whether a network-detector match on [line] of [path] is allowed.
 bool networkAllowed(String path, String line) {
   final file = path.replaceAll(r'\', '/');
   if (file.startsWith(_communityDir)) return file != _pureApiFile;
-  return file == _mainFile && _supabaseFlutterImport.hasMatch(line);
+  if (file != _mainFile) return false;
+  // Exempt the permitted import itself, not everything else on the line.
+  return !_networkUsage.hasMatch(line.replaceAll(_permittedMainImport, ''));
 }
 
 Iterable<File> _libDartFiles() => Directory(
@@ -52,31 +58,21 @@ void main() {
   });
 
   test('main.dart may import supabase_flutter and nothing else network', () {
+    const import =
+        "import 'package:supabase_flutter/supabase_flutter.dart';";
+    expect(networkAllowed(_mainFile, import), isTrue);
+    expect(networkAllowed(_mainFile, '$import HttpClient()'), isFalse);
     expect(
-      networkAllowed(
-        'lib/main.dart',
-        "import 'package:supabase_flutter/supabase_flutter.dart';",
-      ),
-      isTrue,
-    );
-    expect(
-      networkAllowed('lib/main.dart', "import 'package:http/http.dart';"),
+      networkAllowed(_mainFile, '// package:supabase_flutter/ HttpClient()'),
       isFalse,
     );
     expect(
-      networkAllowed(
-        'lib/screens/today_screen.dart',
-        "import 'package:supabase_flutter/supabase_flutter.dart';",
-      ),
+      networkAllowed(_mainFile, "final x = 'package:supabase_flutter/';"),
       isFalse,
     );
-    expect(
-      networkAllowed(
-        _pureApiFile,
-        "import 'package:supabase_flutter/supabase_flutter.dart';",
-      ),
-      isFalse,
-    );
+    expect(networkAllowed(_mainFile, "import 'package:http/http.dart';"), isFalse);
+    expect(networkAllowed('lib/screens/today_screen.dart', import), isFalse);
+    expect(networkAllowed(_pureApiFile, import), isFalse);
   });
 
   test('network code lives only in lib/community/', () {
