@@ -404,6 +404,70 @@ void main() {
     expect(auth.signOuts, 0);
   });
 
+  test('a sign-out drops the feed and pages it again from the top', () async {
+    api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    await controller.loadMore();
+    expect(controller.posts, hasLength(40));
+    expect(api.callsOf('feed').last.args['before'], isNotNull);
+
+    api.feedPosts = [for (var i = 1; i <= 30; i++) post('v$i')];
+    auth.signedInAs(null);
+    await pumpEventQueue();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.posts.first.id, 'v1');
+    expect(api.callsOf('feed').last.args['before'], isNull);
+    await controller.loadMore();
+    expect(controller.posts.last.id, 'v30');
+  });
+
+  test(
+    'another account replaces the feed and every per-account cache',
+    () async {
+      api.feedPosts = [post('p1', author: 'me', mine: Reaction.amen)];
+      auth.userId = 'me';
+      api.profile = reader();
+      api.postCodes = {'set:peace'};
+      final controller = await started();
+      expect(controller.posts.single.mine, Reaction.amen);
+
+      // The next account sees the same post without the first one's reaction.
+      api.feedPosts = [post('p1')];
+      api.profile = reader(id: 'other', name: 'Ruth');
+      api.postCodes = {'hours:100'};
+      auth.signedInAs('other');
+      await pumpEventQueue();
+
+      expect(controller.profile?.name, 'Ruth');
+      expect(controller.postedCodes, {'hours:100'});
+      expect(controller.posts.single.mine, isNull);
+      expect(controller.posts.single.isMine, isFalse);
+    },
+  );
+
+  test(
+    'a page in flight during a sign-in does not land in the new feed',
+    () async {
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+      final controller = await started();
+      final hold = api.holdNext('feed');
+      final more = controller.loadMore();
+      await pumpEventQueue();
+
+      api.feedPosts = [post('b1')];
+      api.profile = reader();
+      auth.signedInAs('me');
+      await pumpEventQueue();
+      hold.complete();
+      await more;
+
+      expect(controller.posts.map((p) => p.id), ['b1']);
+    },
+  );
+
   test('a session change loads the profile, and losing it clears it', () async {
     api.feedPosts = [post('p1')];
     final controller = await started();
@@ -1021,7 +1085,7 @@ void main() {
   );
 
   test(
-    'an auth change mid-request does not hide a first-page failure',
+    'a first-page failure for the new identity stands after an auth change',
     () async {
       api.feedPosts = [post('p1')];
       final hold = api.holdNext('feed');
@@ -1030,11 +1094,11 @@ void main() {
 
       final loading = controller.start();
       await pumpEventQueue();
-      auth.signedInAs('me');
-      await pumpEventQueue();
       api.failures['feed'] = const CommunityException(
         CommunityFailure.unavailable,
       );
+      auth.signedInAs('me');
+      await pumpEventQueue();
       hold.complete();
       await loading;
 
@@ -1089,16 +1153,16 @@ void main() {
     final loading = controller.start();
     await pumpEventQueue();
 
-    // Another account becomes current while the first page is in flight.
+    // Another account becomes current while the first page is in flight, and
+    // its own account load reports the session gone. The held page is stale
+    // and must not land in the new identity's feed.
     api.profile = reader();
-    auth.signedInAs('b');
-    await pumpEventQueue();
-    expect(controller.state, CommunityState.member);
-
     api.failNext(
       'myProfile',
       const CommunityException(CommunityFailure.signedOut),
     );
+    auth.signedInAs('b');
+    await pumpEventQueue();
     feedHold.complete();
     await loading;
 

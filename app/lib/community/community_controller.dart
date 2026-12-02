@@ -91,6 +91,11 @@ class CommunityController extends ChangeNotifier {
   /// late cannot land in a newer feed.
   int _feed = 0;
 
+  /// True while an identity change reloads the first page, so its own loss
+  /// path cannot wait on the load it came from.
+  bool _reloading = false;
+  Future<void>? _reloadFuture;
+
   /// The sign-out in flight. Every trigger joins it, so a burst of losses makes
   /// one call. It keeps its error for the user's own [signOut]; a loss ignores
   /// it and a later loss starts a fresh attempt (R12).
@@ -277,6 +282,7 @@ class CommunityController extends ChangeNotifier {
         _state != CommunityState.needsProfile) {
       return null;
     }
+    await _reloadFeed();
     _notify();
     return userId;
   }
@@ -418,7 +424,11 @@ class CommunityController extends ChangeNotifier {
     if (_api == null) return;
     _clearSession();
     _notify();
-    await _signOut();
+    try {
+      await _signOut();
+    } finally {
+      await _reloadFeed();
+    }
   }
 
   Future<void> deleteAccount() async {
@@ -432,6 +442,7 @@ class CommunityController extends ChangeNotifier {
       _clearSession();
       _notify();
       await _signOutQuietly();
+      await _reloadFeed();
     } on CommunityException catch (error) {
       if (_disposed) return;
       await _lostSession(account, error);
@@ -640,6 +651,68 @@ class CommunityController extends ChangeNotifier {
     _state = CommunityState.signedOut;
   }
 
+  /// Forgets everything the previous identity loaded and loads the first page
+  /// for whoever holds the session now (R26). A change that lands during a
+  /// load joins it. A feed that has not started yet is left to its first start.
+  Future<void> _reloadFeed() {
+    if (_reloading) return Future<void>.value();
+    final pending = _reloadFuture;
+    if (pending != null) return pending;
+    final future = _reloadFuture = _reload();
+    unawaited(
+      future
+          .whenComplete(() {
+            if (identical(_reloadFuture, future)) _reloadFuture = null;
+          })
+          .then((_) {}, onError: (Object _) {}),
+    );
+    return future;
+  }
+
+  Future<void> _reload() async {
+    _reloading = true;
+    try {
+      while (true) {
+        _dropFeed();
+        final api = _api;
+        if (api == null || _startFuture == null) return;
+        final feed = _feed;
+        final account = _account;
+        try {
+          final page = await api.feed(limit: _pageSize);
+          if (_gone(feed: feed)) {
+            // Another identity arrived while this page was on its way.
+            if (account != _account) continue;
+            return;
+          }
+          _keep(page);
+          _notify();
+          return;
+        } on CommunityException catch (error) {
+          final lost = await _lostSession(account, error);
+          // A member whose page failed sees cantReach; a session that is gone
+          // keeps its join tile.
+          if (!lost && _auth!.userId != null && !_gone(account: account)) {
+            _state = CommunityState.unavailable;
+            _notify();
+          }
+          return;
+        }
+      }
+    } finally {
+      _reloading = false;
+    }
+  }
+
+  /// Drops the rows, the cursor and any page still on its way.
+  void _dropFeed() {
+    _feed++;
+    _posts.clear();
+    _cursor = null;
+    _hasMore = false;
+    _loadingMore = false;
+  }
+
   /// The session-loss path for a `signedOut` failure: it only acts while the
   /// call still belongs to the current account, then starts the shared
   /// sign-out. Returns true when the error was a loss (stale ones included, so
@@ -650,6 +723,7 @@ class CommunityController extends ChangeNotifier {
     _clearSession();
     _notify();
     await _signOutQuietly();
+    await _reloadFeed();
     return true;
   }
 
@@ -684,6 +758,7 @@ class CommunityController extends ChangeNotifier {
       if (_auth!.userId != null) return;
       _clearSession();
       _notify();
+      await _reloadFeed();
       return;
     }
     // A sign-in in flight settles the session itself when it ends (R14).
@@ -703,6 +778,7 @@ class CommunityController extends ChangeNotifier {
       _state = CommunityState.unavailable;
     }
     _notify();
+    await _reloadFeed();
   }
 
   /// True when a resumed await must do nothing: the controller is disposed or
