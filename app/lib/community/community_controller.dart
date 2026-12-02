@@ -132,13 +132,29 @@ class CommunityController extends ChangeNotifier {
   }
 
   /// Reloads just the account, for a screen whose cached profile the server
-  /// has changed (an admin reset and lock, for one).
-  Future<void> reloadProfile() async {
-    if (_api == null) return;
+  /// has changed (an admin reset and lock, for one). False when nothing was
+  /// loaded: no session, a sign-out started, or the load failed. A failed
+  /// load leaves the state as it was, so the caller can report it and retry.
+  Future<bool> reloadProfile() async {
+    if (_api == null || _pendingSignOut != null) return false;
+    if (_state != CommunityState.member &&
+        _state != CommunityState.needsProfile) {
+      return false;
+    }
     final account = _account;
-    await _loadAccountOf(account);
-    if (_gone(account: account)) return;
+    try {
+      await _loadAccount();
+    } on CommunityException catch (error) {
+      if (_gone(account: account)) return false;
+      // A lost session clears the state; any other failure is the caller's to
+      // report.
+      await _lostSession(account, error);
+      return false;
+    }
+    if (_gone(account: account)) return false;
     _notify();
+    return _state == CommunityState.member ||
+        _state == CommunityState.needsProfile;
   }
 
   Future<void> loadMore() async {

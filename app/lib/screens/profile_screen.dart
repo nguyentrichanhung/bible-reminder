@@ -23,6 +23,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _name;
   late int _avatar;
   late bool _locked;
+
+  /// True when the last reload of a locked profile failed, so its cached name
+  /// cannot be trusted for a save.
+  bool _needsReload = false;
   String? _error;
   bool _saving = false;
 
@@ -49,12 +53,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
+  /// Loads the server's name into the locked field. False when it is
+  /// unavailable: the SnackBar is shown and the next save retries.
+  Future<bool> _reloadLockedName() async {
+    final reloaded = await widget.controller.reloadProfile();
+    final stored = reloaded ? widget.controller.profile?.name : null;
+    if (!mounted) return false;
+    setState(() {
+      _locked = true;
+      _needsReload = stored == null;
+      if (stored != null) _name.text = stored;
+    });
+    if (stored == null) _report(S.cantReach);
+    return stored != null;
+  }
+
   Future<void> _save() async {
     if (_saving || !_valid) return;
     setState(() {
       _saving = true;
       _error = null;
     });
+    if (_needsReload) {
+      final reloaded = await _reloadLockedName();
+      if (!mounted) return;
+      if (!reloaded) {
+        setState(() => _saving = false);
+        return;
+      }
+    }
     try {
       await widget.controller.saveProfile(name: _trimmed, avatar: _avatar);
       if (mounted) Navigator.of(context).pop(true);
@@ -63,14 +90,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (error.failure == CommunityFailure.nameLocked) {
         // An admin lock also resets the server name, so the cached one may be
         // stale and a picture-only save has to send the server's current name.
-        await widget.controller.reloadProfile();
-        if (!mounted) return;
-        setState(() {
-          _saving = false;
-          _locked = true;
-          final stored = widget.controller.profile?.name;
-          if (stored != null) _name.text = stored;
-        });
+        await _reloadLockedName();
+        if (mounted) setState(() => _saving = false);
         return;
       }
       final inline = switch (error.failure) {

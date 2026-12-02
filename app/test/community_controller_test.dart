@@ -376,6 +376,29 @@ void main() {
     expect(controller.posts.map((p) => p.id), ['p1']);
   });
 
+  test('reloadProfile cannot revive a local sign-out', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+    final loads = api.count('myProfile');
+
+    final hold = auth.holdSignOut = Completer<void>();
+    final signingOut = controller.signOut();
+    expect(controller.state, CommunityState.signedOut);
+    // The auth side still holds the user while its sign-out waits.
+    expect(auth.userId, 'me');
+
+    expect(await controller.reloadProfile(), isFalse);
+    hold.complete();
+    await signingOut;
+
+    expect(api.count('myProfile'), loads);
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+  });
+
   test('a signedOut failure from signIn ends the session', () async {
     api.feedPosts = [post('p1')];
     auth.userId = 'me';

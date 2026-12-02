@@ -263,6 +263,78 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a failed reload is retried on the next save', (tester) async {
+    final controller = await member();
+    final result = await openProfile(tester, controller);
+    api.profile = Profile(
+      id: 'me',
+      name: 'Reader 1234',
+      avatar: 2,
+      isAdmin: false,
+      nameLocked: true,
+      nameChangedAt: null,
+    );
+    api.failures['setProfile'] = const CommunityException(
+      CommunityFailure.nameLocked,
+    );
+    api.failures['myProfile'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    await tester.tap(find.byType(Avatar).at(3));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantReach), findsOneWidget);
+    expect(find.text('Grace'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+
+    api.failures
+      ..remove('setProfile')
+      ..remove('myProfile');
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    expect(api.callsOf('setProfile').last.args, {
+      'name': 'Reader 1234',
+      'avatar': 3,
+    });
+    expect(result.value, isTrue);
+  });
+
+  testWidgets('a second failed reload saves nothing', (tester) async {
+    final controller = await member();
+    final result = await openProfile(tester, controller);
+    api.profile = Profile(
+      id: 'me',
+      name: 'Reader 1234',
+      avatar: 2,
+      isAdmin: false,
+      nameLocked: true,
+      nameChangedAt: null,
+    );
+    api.failures['setProfile'] = const CommunityException(
+      CommunityFailure.nameLocked,
+    );
+    api.failures['myProfile'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+    expect(find.text(S.cantReach), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, S.save));
+    await tester.pumpAndSettle();
+
+    // start, then one load per save attempt.
+    expect(api.count('myProfile'), 3);
+    expect(api.count('setProfile'), 1);
+    expect(result.value, isNull);
+    expect(find.text(S.cantReach), findsOneWidget);
+  });
+
   testWidgets('avatar targets are 48dp and announce Picture n', (tester) async {
     final semantics = tester.ensureSemantics();
     final controller = await member(avatar: 2);
