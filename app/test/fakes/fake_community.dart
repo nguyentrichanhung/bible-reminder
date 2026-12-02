@@ -16,10 +16,11 @@ class ApiCall {
 
 /// A scriptable [CommunityApi] shared by the Community tests.
 ///
-/// [failures] and [holds] are keyed by method name: `feed`, `myProfile`,
+/// [failures] and [errors] are keyed by method name: `feed`, `myProfile`,
 /// `setProfile`, `myPostCodes`, `createPost`, `deletePost`, `react`,
 /// `hidePost`, `hidePerson`, `unhidePerson`, `hiddenPeople`, `deleteAccount`,
 /// `adminPosts`, `adminSetHidden`, `adminDeletePost` and `adminResetName`.
+/// [holdNext] takes the same names.
 class FakeCommunityApi implements CommunityApi {
   /// The whole feed, newest first; [feed] pages through it with [FeedCursor].
   List<FeedPost> feedPosts = const [];
@@ -31,10 +32,19 @@ class FakeCommunityApi implements CommunityApi {
   /// Thrown by the named method instead of its result.
   final failures = <String, CommunityException>{};
 
-  /// When set, the named method waits for this before returning.
-  final holds = <String, Completer<void>>{};
+  /// Thrown as-is, for errors the API itself does not wrap.
+  final errors = <String, Object>{};
+
+  final _holds = <String, List<Completer<void>>>{};
 
   final calls = <ApiCall>[];
+
+  /// Makes the next call to [method] wait for the returned completer.
+  Completer<void> holdNext(String method) {
+    final hold = Completer<void>();
+    (_holds[method] ??= []).add(hold);
+    return hold;
+  }
 
   int count(String method) => calls.where((c) => c.method == method).length;
 
@@ -46,10 +56,10 @@ class FakeCommunityApi implements CommunityApi {
     Map<String, Object?> args = const {},
   ]) async {
     calls.add(ApiCall(method, args));
-    final hold = holds[method];
-    if (hold != null) await hold.future;
-    final failure = failures[method];
-    if (failure != null) throw failure;
+    final queue = _holds[method];
+    if (queue != null && queue.isNotEmpty) await queue.removeAt(0).future;
+    final error = errors[method] ?? failures[method];
+    if (error != null) throw error;
   }
 
   @override

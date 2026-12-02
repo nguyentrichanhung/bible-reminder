@@ -38,6 +38,9 @@ class CommunityController extends ChangeNotifier {
   final _posts = <FeedPost>[];
   List<FeedPost> get posts => List.unmodifiable(_posts);
 
+  /// The last row of the last page, so paging survives posts leaving the feed.
+  FeedCursor? _cursor;
+
   bool _hasMore = false;
   bool get hasMore => _hasMore;
 
@@ -54,69 +57,84 @@ class CommunityController extends ChangeNotifier {
   final _sharing = <String>{};
   bool _savingProfile = false;
   bool _deletingAccount = false;
+  bool _disposed = false;
+
+  /// Bumped whenever the session changes, so a load already in flight cannot
+  /// publish the previous account's profile.
+  int _account = 0;
+
+  /// Bumped whenever the feed reloads from the top, so a page that arrives
+  /// late cannot land in a newer feed.
+  int _feed = 0;
 
   Future<void> start() async {
     final api = _api;
     if (api == null) return;
     _session ??= _auth!.userIdChanges.listen(_onUserId);
     _state = CommunityState.loading;
-    notifyListeners();
+    _notify();
+    final feed = ++_feed;
     try {
       final page = await api.feed(limit: _pageSize);
+      if (_gone(feed: feed)) return;
       _keep(page);
       await _loadAccount();
     } on CommunityException catch (error) {
+      if (_disposed) return;
       if (!await _lostSession(error)) _state = CommunityState.unavailable;
     }
-    notifyListeners();
+    _notify();
   }
 
   Future<void> refresh() async {
     final api = _api;
     if (api == null) return;
+    final feed = ++_feed;
     try {
-      _keep(await api.feed(limit: _pageSize));
+      final page = await api.feed(limit: _pageSize);
+      if (_gone(feed: feed)) return;
+      _keep(page);
       await _loadAccount();
     } on CommunityException catch (error) {
+      if (_disposed) return;
       if (!await _lostSession(error)) _state = CommunityState.unavailable;
     }
-    notifyListeners();
+    _notify();
   }
 
   Future<void> loadMore() async {
     final api = _api;
-    if (api == null || !_hasMore || _loadingMore) return;
+    final cursor = _cursor;
+    if (api == null || cursor == null || !_hasMore || _loadingMore) return;
     _loadingMore = true;
-    notifyListeners();
+    _notify();
+    final feed = _feed;
     try {
-      final last = _posts.last;
-      _keep(
-        await api.feed(
-          before: FeedCursor(createdAt: last.createdAt, id: last.id),
-          limit: _pageSize,
-        ),
-        add: true,
-      );
+      final page = await api.feed(before: cursor, limit: _pageSize);
+      if (_gone(feed: feed)) return;
+      _keep(page, add: true);
     } on CommunityException catch (error) {
-      // The loaded pages stay; the next scroll tries again.
-      await _lostSession(error);
+      // The loaded pages and the state stay; the screen shows the failure.
+      if (!_disposed && !await _lostSession(error)) rethrow;
     } finally {
       _loadingMore = false;
-      notifyListeners();
+      _notify();
     }
   }
 
   Future<bool> signIn(SignInProvider provider) async {
     final api = _api;
     if (api == null) return false;
-    if (!await _auth!.signIn(provider)) return false;
     try {
+      if (!await _auth!.signIn(provider)) return false;
+      if (_disposed) return false;
       await _loadAccount();
     } on CommunityException catch (error) {
+      if (_disposed) return false;
       if (await _lostSession(error)) return false;
       rethrow;
     }
-    notifyListeners();
+    _notify();
     return true;
   }
 
@@ -125,10 +143,13 @@ class CommunityController extends ChangeNotifier {
     if (api == null || _savingProfile) return;
     _savingProfile = true;
     try {
-      _profile = await api.setProfile(name: name, avatar: avatar);
+      final profile = await api.setProfile(name: name, avatar: avatar);
+      if (_disposed) return;
+      _profile = profile;
       _state = CommunityState.member;
-      notifyListeners();
+      _notify();
     } on CommunityException catch (error) {
+      if (_disposed) return;
       await _lostSession(error);
       rethrow;
     } finally {
@@ -142,21 +163,19 @@ class CommunityController extends ChangeNotifier {
     try {
       final index = _posts.indexWhere((post) => post.id == postId);
       if (index < 0) return;
-      final before = List<FeedPost>.of(_posts);
       final post = _posts[index];
       final next = post.mine == kind ? null : kind;
       _posts[index] = post.copyWith(
         counts: _countsAfter(post, next),
         mine: () => next,
       );
-      notifyListeners();
+      _notify();
       try {
         await api.react(postId, next);
       } on CommunityException catch (error) {
-        _posts
-          ..clear()
-          ..addAll(before);
-        notifyListeners();
+        if (_disposed) return;
+        _restoreReaction(post);
+        _notify();
         await _lostSession(error);
         rethrow;
       }
@@ -181,12 +200,14 @@ class CommunityController extends ChangeNotifier {
     if (api == null || !_sharing.add(code)) return;
     try {
       await api.createPost(code);
+      if (_disposed) return;
       _postedCodes.add(code);
-      notifyListeners();
+      _notify();
     } on CommunityException catch (error) {
+      if (_disposed) return;
       if (error.failure == CommunityFailure.alreadyPosted) {
         _postedCodes.add(code);
-        notifyListeners();
+        _notify();
         return;
       }
       await _lostSession(error);
@@ -198,9 +219,7 @@ class CommunityController extends ChangeNotifier {
 
   Future<void> signOut() async {
     if (_api == null) return;
-    await _auth!.signOut();
-    _signedOut();
-    notifyListeners();
+    await _endSession();
   }
 
   Future<void> deleteAccount() async {
@@ -209,10 +228,10 @@ class CommunityController extends ChangeNotifier {
     _deletingAccount = true;
     try {
       await api.deleteAccount();
-      await _auth!.signOut();
-      _signedOut();
-      notifyListeners();
+      if (_disposed) return;
+      await _endSession();
     } on CommunityException catch (error) {
+      if (_disposed) return;
       await _lostSession(error);
       rethrow;
     } finally {
@@ -222,27 +241,30 @@ class CommunityController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _session?.cancel();
     super.dispose();
   }
 
-  /// An optimistic removal: the list changes first and comes back exactly as
-  /// it was when the server refuses.
+  /// An optimistic removal: the list changes first, and only the posts this
+  /// action took out come back when the server refuses.
   Future<void> _remove(
     bool Function(FeedPost post) matches,
     Future<void> Function() call,
   ) async {
     if (_api == null) return;
-    final before = List<FeedPost>.of(_posts);
+    final removed = [
+      for (var i = 0; i < _posts.length; i++)
+        if (matches(_posts[i])) (i, _posts[i]),
+    ];
     _posts.removeWhere(matches);
-    notifyListeners();
+    _notify();
     try {
       await call();
     } on CommunityException catch (error) {
-      _posts
-        ..clear()
-        ..addAll(before);
-      notifyListeners();
+      if (_disposed) return;
+      _putBack(removed);
+      _notify();
       await _lostSession(error);
       rethrow;
     }
@@ -256,59 +278,111 @@ class CommunityController extends ChangeNotifier {
     return counts;
   }
 
+  /// Puts back only the post this reaction changed, if it is still loaded.
+  void _restoreReaction(FeedPost original) {
+    final index = _posts.indexWhere((post) => post.id == original.id);
+    if (index < 0) return;
+    _posts[index] = _posts[index].copyWith(
+      counts: original.counts,
+      mine: () => original.mine,
+    );
+  }
+
+  /// Puts [removed] back at their original spots, newest page first, skipping
+  /// any post that came back another way.
+  void _putBack(List<(int, FeedPost)> removed) {
+    for (final (index, post) in removed) {
+      if (_posts.any((loaded) => loaded.id == post.id)) continue;
+      _posts.insert(index > _posts.length ? _posts.length : index, post);
+    }
+  }
+
   /// Replaces the feed with [page], or appends it, and remembers whether the
-  /// server has more.
+  /// server has more and where the next page starts.
   void _keep(List<FeedPost> page, {bool add = false}) {
-    if (!add) _posts.clear();
+    if (!add) {
+      _posts.clear();
+      _cursor = null;
+    }
     _posts.addAll(page);
     _hasMore = page.length == _pageSize;
+    if (page.isNotEmpty) {
+      final last = page.last;
+      _cursor = FeedCursor(createdAt: last.createdAt, id: last.id);
+    }
   }
 
   Future<void> _loadAccount() async {
+    final account = _account;
     if (_auth!.userId == null) {
       _signedOut();
       return;
     }
     final profile = await _api!.myProfile();
+    if (_gone(account: account)) return;
     _profile = profile;
     _postedCodes.clear();
-    if (profile != null) _postedCodes.addAll(await _api.myPostCodes());
-    _state = profile == null
-        ? CommunityState.needsProfile
-        : CommunityState.member;
+    if (profile == null) {
+      _state = CommunityState.needsProfile;
+      return;
+    }
+    final codes = await _api.myPostCodes();
+    if (_gone(account: account)) return;
+    _postedCodes.addAll(codes);
+    _state = CommunityState.member;
   }
 
   void _signedOut() {
+    _account++;
     _profile = null;
     _postedCodes.clear();
     _state = CommunityState.signedOut;
   }
 
-  /// Ends the local session when the server says it is gone. The session API
-  /// may already be gone too, which is not an error worth surfacing.
-  Future<bool> _lostSession(CommunityException error) async {
-    if (error.failure != CommunityFailure.signedOut) return false;
+  /// The one path out of a session, used by the user, by a null auth event and
+  /// by any signedOut failure. A second call is a no-op, which is what stops
+  /// the sign-out below from recursing through the auth stream.
+  Future<void> _endSession() async {
+    if (_state == CommunityState.signedOut) return;
+    _signedOut();
+    _notify();
     try {
       await _auth!.signOut();
     } catch (_) {
-      // The session is gone either way.
+      // The session is gone either way; a failing sign-out must not block it.
     }
-    _signedOut();
-    notifyListeners();
+  }
+
+  /// Ends the local session when the server says it is gone.
+  Future<bool> _lostSession(CommunityException error) async {
+    if (error.failure != CommunityFailure.signedOut) return false;
+    await _endSession();
     return true;
   }
 
   Future<void> _onUserId(String? id) async {
+    _account++;
     if (id == null) {
-      _signedOut();
-      notifyListeners();
+      await _endSession();
       return;
     }
     try {
       await _loadAccount();
     } on CommunityException catch (error) {
+      if (_disposed) return;
       if (!await _lostSession(error)) _state = CommunityState.unavailable;
     }
-    notifyListeners();
+    _notify();
+  }
+
+  /// True when a resumed await must do nothing: the controller is disposed or
+  /// the session or feed it belongs to has moved on.
+  bool _gone({int? account, int? feed}) =>
+      _disposed ||
+      (account != null && account != _account) ||
+      (feed != null && feed != _feed);
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 }

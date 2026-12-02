@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:bible_reminder/community/community_api.dart';
 import 'package:bible_reminder/community/community_auth.dart';
 import 'package:bible_reminder/community/community_controller.dart';
@@ -124,8 +122,7 @@ void main() {
   test('react is optimistic, toggles off, and rolls back on failure', () async {
     api.feedPosts = [post('p1', amen: 2)];
     final controller = await started();
-    final hold = Completer<void>();
-    api.holds['react'] = hold;
+    final hold = api.holdNext('react');
 
     final first = controller.react('p1', Reaction.amen);
     expect(controller.posts.single.counts[Reaction.amen], 3);
@@ -162,8 +159,7 @@ void main() {
   test('double react while in flight sends one call', () async {
     api.feedPosts = [post('p1')];
     final controller = await started();
-    final hold = Completer<void>();
-    api.holds['react'] = hold;
+    final hold = api.holdNext('react');
 
     final first = controller.react('p1', Reaction.amen);
     final second = controller.react('p1', Reaction.amen);
@@ -179,8 +175,7 @@ void main() {
     auth.userId = 'me';
     api.profile = reader();
     final controller = await started();
-    final hold = Completer<void>();
-    api.holds['createPost'] = hold;
+    final hold = api.holdNext('createPost');
 
     final first = controller.share('set:peace');
     final second = controller.share('set:peace');
@@ -193,8 +188,7 @@ void main() {
 
   test('double saveProfile while in flight sends one call', () async {
     final controller = await started();
-    final hold = Completer<void>();
-    api.holds['setProfile'] = hold;
+    final hold = api.holdNext('setProfile');
 
     final first = controller.saveProfile(name: 'Grace', avatar: 1);
     final second = controller.saveProfile(name: 'Grace', avatar: 1);
@@ -227,8 +221,7 @@ void main() {
       expect(controller.posts, hasLength(20));
       expect(controller.hasMore, isTrue);
 
-      final hold = Completer<void>();
-      api.holds['feed'] = hold;
+      final hold = api.holdNext('feed');
       final more = controller.loadMore();
       expect(controller.loadingMore, isTrue);
       expect(controller.posts, hasLength(20));
@@ -334,6 +327,7 @@ void main() {
     expect(controller.state, CommunityState.signedOut);
     expect(controller.profile, isNull);
     expect(controller.postedCodes, isEmpty);
+    expect(auth.signOuts, 1);
   });
 
   test('deleteAccount calls the API once then signs out', () async {
@@ -342,8 +336,7 @@ void main() {
     api.profile = reader();
     final controller = await started();
     expect(controller.state, CommunityState.member);
-    final hold = Completer<void>();
-    api.holds['deleteAccount'] = hold;
+    final hold = api.holdNext('deleteAccount');
 
     final first = controller.deleteAccount();
     final second = controller.deleteAccount();
@@ -355,6 +348,183 @@ void main() {
     expect(controller.state, CommunityState.signedOut);
     expect(controller.profile, isNull);
     expect(controller.posts, hasLength(1));
+  });
+
+  test('a late profile load cannot revive a signed-out session', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    api.postCodes = {'set:peace'};
+    final hold = api.holdNext('myProfile');
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+
+    final loading = controller.start();
+    await pumpEventQueue();
+    expect(api.count('myProfile'), 1);
+
+    auth.signedInAs(null);
+    await pumpEventQueue();
+    hold.complete();
+    await loading;
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(controller.postedCodes, isEmpty);
+    expect(controller.posts.map((p) => p.id), ['p1']);
+  });
+
+  test('a signedOut failure from signIn ends the session', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.state, CommunityState.member);
+    auth.signInFailure = const CommunityException(CommunityFailure.signedOut);
+
+    expect(await controller.signIn(SignInProvider.google), isFalse);
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(auth.signOuts, 1);
+  });
+
+  test('a signedOut failure from signOut still ends the session', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    auth.signOutFailure = const CommunityException(CommunityFailure.signedOut);
+
+    await controller.signOut();
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(auth.signOuts, 1);
+  });
+
+  test('a page that arrives after a refresh is dropped', () async {
+    api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+    final controller = await started();
+    final hold = api.holdNext('feed');
+
+    final more = controller.loadMore();
+    await pumpEventQueue();
+    api.feedPosts = [post('fresh')];
+    await controller.refresh();
+    hold.complete();
+    await more;
+
+    expect(controller.posts.map((p) => p.id), ['fresh']);
+    expect(controller.hasMore, isFalse);
+  });
+
+  test(
+    'a refresh that finishes after a page keeps the refreshed feed',
+    () async {
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+      final controller = await started();
+      final hold = api.holdNext('feed');
+
+      final refreshing = controller.refresh();
+      await pumpEventQueue();
+      await controller.loadMore();
+      hold.complete();
+      await refreshing;
+
+      expect(controller.posts.map((p) => p.id), [
+        for (var i = 1; i <= 20; i++) 'p$i',
+      ]);
+      expect(controller.hasMore, isTrue);
+    },
+  );
+
+  test('a request that finishes after dispose does not notify', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final hold = api.holdNext('feed');
+    final controller = CommunityController(api: api, auth: auth);
+
+    final loading = controller.start();
+    await pumpEventQueue();
+    controller.dispose();
+    hold.complete();
+
+    await loading;
+    expect(api.count('feed'), 1);
+  });
+
+  test('a failed react restores its post and leaves a hide in place', () async {
+    api.feedPosts = [post('p1', amen: 2), post('p2')];
+    final controller = await started();
+    final hold = api.holdNext('react');
+
+    final reacting = controller.react('p1', Reaction.amen);
+    await pumpEventQueue();
+    await controller.hidePost('p2');
+    expect(controller.posts.map((p) => p.id), ['p1']);
+
+    api.failures['react'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    hold.complete();
+    await expectLater(reacting, throwsA(isA<CommunityException>()));
+
+    expect(controller.posts.map((p) => p.id), ['p1']);
+    expect(controller.posts.single.counts[Reaction.amen], 2);
+    expect(controller.posts.single.mine, isNull);
+  });
+
+  test('loadMore rethrows a failure and a later page still loads', () async {
+    api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+    final controller = await started();
+    final seen = <bool>[];
+    controller.addListener(() => seen.add(controller.loadingMore));
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+
+    await expectLater(
+      controller.loadMore(),
+      throwsA(isA<CommunityException>()),
+    );
+
+    expect(controller.loadingMore, isFalse);
+    expect(seen, [true, false]);
+    expect(controller.posts, hasLength(20));
+    expect(controller.hasMore, isTrue);
+    expect(controller.state, CommunityState.signedOut);
+
+    api.failures.clear();
+    await controller.loadMore();
+
+    expect(controller.posts, hasLength(40));
+  });
+
+  test('paging keeps its cursor when a hide empties the feed', () async {
+    api.feedPosts = [for (var i = 1; i <= 25; i++) post('p$i', author: 'u2')];
+    final controller = await started();
+    expect(controller.posts, hasLength(20));
+    expect(controller.hasMore, isTrue);
+
+    await controller.hidePerson('u2');
+    expect(controller.posts, isEmpty);
+
+    await controller.loadMore();
+
+    expect(controller.posts.map((p) => p.id), [
+      'p21',
+      'p22',
+      'p23',
+      'p24',
+      'p25',
+    ]);
+    expect(controller.hasMore, isFalse);
+    expect(
+      api.callsOf('feed').last.args['before'],
+      isA<FeedCursor>().having((c) => c.id, 'id', 'p20'),
+    );
   });
 
   test('unconfigured controller ignores every action', () async {

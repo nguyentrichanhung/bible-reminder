@@ -91,9 +91,15 @@ Future<void> startApp(
     community: community,
   );
   runApp(app);
-  // Community is optional: a failed start must never stop the app launching.
+  startCommunity(app.community);
+}
+
+/// Starts Community behind the first frame: a failure must never stop the app
+/// from launching, so it is only logged. A first-page failure already becomes
+/// the unavailable state.
+void startCommunity(CommunityController community) {
   unawaited(
-    app.community.start().catchError((Object error) {
+    community.start().catchError((Object error) {
       debugPrint('Community is unavailable: $error');
     }),
   );
