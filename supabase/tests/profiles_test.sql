@@ -21,7 +21,7 @@ end $$;
 do $$
 begin
   perform tests.as_anon();
-  perform tests.expect_error($q$select set_profile('Grace', 0)$q$, 'permission denied for function');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Grace', 0)$q$, 'permission denied for function');
   perform tests.as_owner();
   raise notice 'PASS anonymous cannot call set_profile';
 end $$;
@@ -41,7 +41,7 @@ end $$;
 do $$
 begin
   perform tests.as_user(null);
-  perform tests.expect_error($q$select set_profile('Grace', 0)$q$, 'not_signed_in');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Grace', 0)$q$, 'not_signed_in');
   perform tests.as_owner();
   raise notice 'PASS authenticated without a subject is not signed in';
 end $$;
@@ -52,7 +52,7 @@ declare
   v_rows int;
 begin
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  select * into v_row from set_profile('  Grace M.  ', 3);
+  select * into v_row from set_profile(auth.uid(), '  Grace M.  ', 3);
   if v_row.name is distinct from 'Grace M.' or v_row.avatar is distinct from 3 then
     raise exception 'set_profile returned name "%" avatar %', v_row.name, v_row.avatar;
   end if;
@@ -76,10 +76,10 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform tests.expect_error($q$select set_profile(E'\t\t', 0)$q$, 'name_length');
-  perform tests.expect_error(format('select set_profile(%L, 0)', chr(160) || chr(12288)), 'name_length');
-  perform tests.expect_error(format('select set_profile(%L, 0)', chr(133) || chr(1680)), 'name_length');
-  select * into v_row from set_profile(E'\tGrace' || chr(160), 2);
+  perform tests.expect_error($q$select set_profile(auth.uid(), E'\t\t', 0)$q$, 'name_length');
+  perform tests.expect_error(format('select set_profile(auth.uid(), %L, 0)', chr(160) || chr(12288)), 'name_length');
+  perform tests.expect_error(format('select set_profile(auth.uid(), %L, 0)', chr(133) || chr(1680)), 'name_length');
+  select * into v_row from set_profile(auth.uid(), E'\tGrace' || chr(160), 2);
   if v_row.name is distinct from 'Grace' or v_row.avatar is distinct from 2 then
     raise exception 'trimmed to name "%" avatar %', v_row.name, v_row.avatar;
   end if;
@@ -94,7 +94,7 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  select * into v_row from set_profile(chr(8203) || 'Grace', 3);
+  select * into v_row from set_profile(auth.uid(), chr(8203) || 'Grace', 3);
   if v_row.name is distinct from chr(8203) || 'Grace' or char_length(v_row.name) <> 6 then
     raise exception 'zero-width space returned "%" with % code points', v_row.name, char_length(v_row.name);
   end if;
@@ -109,10 +109,10 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform tests.expect_error($q$select set_profile('G', 0)$q$, 'name_length');
-  perform tests.expect_error($q$select set_profile('   ', 0)$q$, 'name_length');
-  perform tests.expect_error(format('select set_profile(%L, 0)', repeat('a', 25)), 'name_length');
-  select * into v_row from set_profile(repeat('😀', 12) || 'abcdefghijkl', 1);
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'G', 0)$q$, 'name_length');
+  perform tests.expect_error($q$select set_profile(auth.uid(), '   ', 0)$q$, 'name_length');
+  perform tests.expect_error(format('select set_profile(auth.uid(), %L, 0)', repeat('a', 25)), 'name_length');
+  select * into v_row from set_profile(auth.uid(), repeat('😀', 12) || 'abcdefghijkl', 1);
   if char_length(v_row.name) <> 24 then
     raise exception '24 code points kept as % code points', char_length(v_row.name);
   end if;
@@ -124,9 +124,9 @@ do $$
 begin
   insert into banned_terms (term) values ('badword');
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform tests.expect_error($q$select set_profile('Bad Word', 0)$q$, 'name_not_allowed');
-  perform tests.expect_error($q$select set_profile('b4dw0rd', 0)$q$, 'name_not_allowed');
-  perform tests.expect_error($q$select set_profile('xxBADWORDxx', 0)$q$, 'name_not_allowed');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Bad Word', 0)$q$, 'name_not_allowed');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'b4dw0rd', 0)$q$, 'name_not_allowed');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'xxBADWORDxx', 0)$q$, 'name_not_allowed');
   perform tests.as_owner();
   raise notice 'PASS banned terms are blocked after normalisation';
 end $$;
@@ -136,18 +136,18 @@ declare
   v_row record;
 begin
   perform tests.as_user('b0b00000-0000-4000-8000-000000000002');
-  select * into v_row from set_profile('Graceful', 1);
+  select * into v_row from set_profile(auth.uid(), 'Graceful', 1);
   if v_row.name is distinct from 'Graceful' or v_row.avatar is distinct from 1 then
     raise exception 'first set returned name "%" avatar %', v_row.name, v_row.avatar;
   end if;
   perform tests.as_owner();
   insert into banned_terms (term) values ('grace');
   perform tests.as_user('b0b00000-0000-4000-8000-000000000002');
-  select * into v_row from set_profile('Graceful', 4);
+  select * into v_row from set_profile(auth.uid(), 'Graceful', 4);
   if v_row.name is distinct from 'Graceful' or v_row.avatar is distinct from 4 then
     raise exception 'avatar-only save after the ban returned name "%" avatar %', v_row.name, v_row.avatar;
   end if;
-  perform tests.expect_error($q$select set_profile('Graceful Grace', 2)$q$, 'name_not_allowed');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Graceful Grace', 2)$q$, 'name_not_allowed');
   perform tests.as_owner();
   delete from banned_terms where term = 'grace';
   raise notice 'PASS banned terms only block a new name';
@@ -168,7 +168,7 @@ begin
 
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
   begin
-    perform set_profile('Grace M. Two', 4);
+    perform set_profile(auth.uid(), 'Grace M. Two', 4);
   exception when others then
     v_message := sqlerrm;
   end;
@@ -182,7 +182,7 @@ begin
   perform tests.as_owner();
   select name_changed_at into v_before from profiles where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform set_profile('  Grace M.  ', 5);
+  perform set_profile(auth.uid(), '  Grace M.  ', 5);
   perform tests.as_owner();
   select name_changed_at into v_after from profiles where id = 'a11ce000-0000-4000-8000-000000000001';
   if v_after is distinct from v_before then
@@ -192,7 +192,7 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  select * into v_row from set_profile('Grace After Thirty', 4);
+  select * into v_row from set_profile(auth.uid(), 'Grace After Thirty', 4);
   if v_row.name is distinct from 'Grace After Thirty' or v_row.avatar is distinct from 4 then
     raise exception 'rename returned name "%" avatar %', v_row.name, v_row.avatar;
   end if;
@@ -207,8 +207,8 @@ begin
   update profiles set name_locked = true, name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform tests.expect_error($q$select set_profile('Locked Attempt', 4)$q$, 'name_locked');
-  select * into v_row from set_profile('Grace After Thirty', 6);
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Locked Attempt', 4)$q$, 'name_locked');
+  select * into v_row from set_profile(auth.uid(), 'Grace After Thirty', 6);
   if v_row.avatar is distinct from 6 then
     raise exception 'avatar-only change while locked returned avatar %', v_row.avatar;
   end if;
@@ -220,7 +220,7 @@ end $$;
 do $$
 begin
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform tests.expect_error($q$select set_profile('Grace After Thirty', 8)$q$, 'bad_avatar');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Grace After Thirty', 8)$q$, 'bad_avatar');
   perform tests.as_owner();
   raise notice 'PASS avatars are 0 to 7';
 end $$;
@@ -233,12 +233,12 @@ begin
   select p.pronargs into v_args from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.proname = 'set_profile';
-  if v_args is distinct from 2 then
-    raise exception 'set_profile must take (p_name, p_avatar), its argument count is %', v_args;
+  if v_args is distinct from 3 then
+    raise exception 'set_profile must take (p_as, p_name, p_avatar), its argument count is %', v_args;
   end if;
 
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
-  perform set_profile('Grace After Thirty', 7);
+  perform set_profile(auth.uid(), 'Grace After Thirty', 7);
   select is_admin into v_admin from my_profile();
   if v_admin then
     raise exception 'caller became admin';

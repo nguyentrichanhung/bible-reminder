@@ -11,17 +11,17 @@ begin
     ('ad000000-0000-4000-8000-00000000000f', 'admin-m@example.com'),
     ('f3f00000-0000-4000-8000-000000000010', 'admin-n@example.com');
   perform tests.as_user('a3a00000-0000-4000-8000-00000000000a');
-  perform set_profile('Alice', 1);
+  perform set_profile(auth.uid(), 'Alice', 1);
   perform tests.as_user('b3b00000-0000-4000-8000-00000000000b');
-  perform set_profile('Bob', 2);
+  perform set_profile(auth.uid(), 'Bob', 2);
   perform tests.as_user('c3c00000-0000-4000-8000-00000000000c');
-  perform set_profile('Carol', 3);
+  perform set_profile(auth.uid(), 'Carol', 3);
   perform tests.as_user('d3d00000-0000-4000-8000-00000000000d');
-  perform set_profile('Dave', 4);
+  perform set_profile(auth.uid(), 'Dave', 4);
   perform tests.as_user('e3e00000-0000-4000-8000-00000000000e');
-  perform set_profile('Eve', 5);
+  perform set_profile(auth.uid(), 'Eve', 5);
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  perform set_profile('Mod', 0);
+  perform set_profile(auth.uid(), 'Mod', 0);
   perform tests.as_owner();
   update profiles set is_admin = true where id = 'ad000000-0000-4000-8000-00000000000f';
   raise notice 'PASS seed members, an admin and a user without a profile';
@@ -34,11 +34,11 @@ begin
   perform tests.as_user('a3a00000-0000-4000-8000-00000000000a');
   perform tests.expect_error($q$select * from admin_posts()$q$, 'not_allowed');
   perform tests.expect_error(
-    format('select admin_set_hidden(%L, true)', v_post), 'not_allowed');
+    format('select admin_set_hidden(auth.uid(), %L, true)', v_post), 'not_allowed');
   perform tests.expect_error(
-    format('select admin_delete_post(%L)', v_post), 'not_allowed');
+    format('select admin_delete_post(auth.uid(), %L)', v_post), 'not_allowed');
   perform tests.expect_error(
-    format('select admin_reset_name(%L, false)', 'b3b00000-0000-4000-8000-00000000000b'),
+    format('select admin_reset_name(auth.uid(), %L, false)', 'b3b00000-0000-4000-8000-00000000000b'),
     'not_allowed');
 
   -- A caller with no profile is not an admin either.
@@ -68,15 +68,15 @@ begin
   end if;
 
   perform tests.as_user('b3b00000-0000-4000-8000-00000000000b');
-  select create_post('painting:seed') into v_post;
+  select create_post(auth.uid(), 'painting:seed') into v_post;
 
   perform tests.as_user('c3c00000-0000-4000-8000-00000000000c');
-  perform hide_post(v_post);
+  perform hide_post(auth.uid(), v_post);
   perform tests.as_user('d3d00000-0000-4000-8000-00000000000d');
-  perform hide_post(v_post);
-  perform hide_person('b3b00000-0000-4000-8000-00000000000b');
+  perform hide_post(auth.uid(), v_post);
+  perform hide_person(auth.uid(), 'b3b00000-0000-4000-8000-00000000000b');
   perform tests.as_user('e3e00000-0000-4000-8000-00000000000e');
-  perform hide_person('b3b00000-0000-4000-8000-00000000000b');
+  perform hide_person(auth.uid(), 'b3b00000-0000-4000-8000-00000000000b');
 
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
   select * into v_row from admin_posts() where id = v_post;
@@ -108,7 +108,7 @@ begin
   where author = 'b3b00000-0000-4000-8000-00000000000b' and code = 'painting:seed';
 
   perform tests.as_user('c3c00000-0000-4000-8000-00000000000c');
-  perform create_post('painting:sea');
+  perform create_post(auth.uid(), 'painting:sea');
 
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
   select id into v_first from admin_posts('most_hidden') limit 1;
@@ -131,7 +131,7 @@ begin
   where author = 'c3c00000-0000-4000-8000-00000000000c' and code = 'painting:sea';
 
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  perform admin_set_hidden(v_post, true);
+  perform admin_set_hidden(auth.uid(), v_post, true);
   select * into v_row from admin_posts() where id = v_post;
   if not found or not v_row.hidden_by_admin then
     raise exception 'admin_posts did not report the post as hidden';
@@ -149,7 +149,7 @@ begin
   end if;
 
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  perform admin_set_hidden(v_post, false);
+  perform admin_set_hidden(auth.uid(), v_post, false);
   perform tests.as_anon();
   select count(*) into v_rows from feed(p_limit => 50) where id = v_post;
   if v_rows <> 1 then
@@ -171,13 +171,13 @@ declare
   v_changed timestamptz;
 begin
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  v_name := admin_reset_name('b3b00000-0000-4000-8000-00000000000b', false);
+  v_name := admin_reset_name(auth.uid(), 'b3b00000-0000-4000-8000-00000000000b', false);
   if v_name !~ '^Reader [0-9]{4}$' then
     raise exception 'a reset returned "%"', v_name;
   end if;
 
   perform tests.as_user('b3b00000-0000-4000-8000-00000000000b');
-  select * into v_row from set_profile('Bobby', 2);
+  select * into v_row from set_profile(auth.uid(), 'Bobby', 2);
   if not found or v_row.name is distinct from 'Bobby' then
     raise exception 'B could not rename after a reset: %', v_row;
   end if;
@@ -187,7 +187,7 @@ begin
   where id = 'b3b00000-0000-4000-8000-00000000000b';
 
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  v_name := admin_reset_name('b3b00000-0000-4000-8000-00000000000b', true);
+  v_name := admin_reset_name(auth.uid(), 'b3b00000-0000-4000-8000-00000000000b', true);
   if v_name !~ '^Reader [0-9]{4}$' then
     raise exception 'a locked reset returned "%"', v_name;
   end if;
@@ -200,7 +200,7 @@ begin
   end if;
 
   perform tests.as_user('b3b00000-0000-4000-8000-00000000000b');
-  perform tests.expect_error($q$select set_profile('Roberto', 2)$q$, 'name_locked');
+  perform tests.expect_error($q$select set_profile(auth.uid(), 'Roberto', 2)$q$, 'name_locked');
   perform tests.as_owner();
   raise notice 'PASS a reset clears the cooldown and a lock holds until it is removed';
 end $$;
@@ -215,7 +215,7 @@ begin
   where author = 'b3b00000-0000-4000-8000-00000000000b' and code = 'painting:seed';
 
   perform tests.as_user('c3c00000-0000-4000-8000-00000000000c');
-  perform react(v_post, 'amen');
+  perform react(auth.uid(), v_post, 'amen');
   perform tests.as_owner();
   select count(*) into v_rows from reactions where post = v_post;
   if v_rows <> 1 then
@@ -223,7 +223,7 @@ begin
   end if;
 
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  perform admin_delete_post(v_post);
+  perform admin_delete_post(auth.uid(), v_post);
 
   perform tests.as_owner();
   select count(*) into v_rows from posts where id = v_post;
@@ -248,9 +248,9 @@ declare
 begin
   -- The admin may act on a row somebody deleted a moment ago.
   perform tests.as_user('ad000000-0000-4000-8000-00000000000f');
-  perform admin_set_hidden(v_missing, true);
-  perform admin_delete_post(v_missing);
-  perform admin_reset_name(v_missing, true);
+  perform admin_set_hidden(auth.uid(), v_missing, true);
+  perform admin_delete_post(auth.uid(), v_missing);
+  perform admin_reset_name(auth.uid(), v_missing, true);
   perform tests.as_owner();
   select count(*) into v_rows from profiles where id = v_missing;
   if v_rows <> 0 then

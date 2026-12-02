@@ -94,7 +94,7 @@ blocked=$(docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_S
 begin;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"$lock_user"}';
-select set_profile('Concurrent Rename', 1);
+select set_profile(auth.uid(), 'Concurrent Rename', 1);
 commit;
 SQL
 ) || true
@@ -222,8 +222,8 @@ SQL
 }
 
 race "react with a reaction" \
-  "select react('$race_post', 'amen')" \
-  "select delete_post('$race_post')" \
+  "select react(auth.uid(), '$race_post', 'amen')" \
+  "select delete_post(auth.uid(), '$race_post')" \
   "$race_user" \
   "select (select count(*) from posts where id = '$race_post')
         || '/' || (select count(*) from reactions where post = '$race_post')"
@@ -233,40 +233,40 @@ echo "PASS react waits for the post row lock"
 # with or without the post lock. The no-op variants below write nothing, so only the row lock
 # can hold session 2 back: remove the lock and they stop waiting at once.
 race "react without a reaction" \
-  "select react('$race_post2', null)" \
-  "select delete_post('$race_post2')" \
+  "select react(auth.uid(), '$race_post2', null)" \
+  "select delete_post(auth.uid(), '$race_post2')" \
   "$race_user" \
   "select (select count(*) from posts where id = '$race_post2')
         || '/' || (select count(*) from reactions where post = '$race_post2')"
 echo "PASS react locks the post even when it writes nothing"
 
 race "hide post" \
-  "select hide_post('$hidden_post')" \
-  "select delete_post('$hidden_post')" \
+  "select hide_post(auth.uid(), '$hidden_post')" \
+  "select delete_post(auth.uid(), '$hidden_post')" \
   "$race_user" \
   "select (select count(*) from posts where id = '$hidden_post')
         || '/' || (select count(*) from post_hides where post = '$hidden_post')"
 echo "PASS hide_post waits for the post row lock"
 
 race "hide post again" \
-  "select hide_post('$nohidden_post')" \
-  "select delete_post('$nohidden_post')" \
+  "select hide_post(auth.uid(), '$nohidden_post')" \
+  "select delete_post(auth.uid(), '$nohidden_post')" \
   "$race_user" \
   "select (select count(*) from posts where id = '$nohidden_post')
         || '/' || (select count(*) from post_hides where post = '$nohidden_post')"
 echo "PASS hide_post locks the post even when it writes nothing"
 
 race "hide person" \
-  "select hide_person('$hidee')" \
-  "select delete_account()" \
+  "select hide_person(auth.uid(), '$hidee')" \
+  "select delete_account(auth.uid())" \
   "$hidee" \
   "select (select count(*) from profiles where id = '$hidee')
         || '/' || (select count(*) from person_hides where member = '$hidee' or hidden = '$hidee')"
 echo "PASS hide_person waits for the profile row lock"
 
 race "hide person again" \
-  "select hide_person('$nohidee')" \
-  "select delete_account()" \
+  "select hide_person(auth.uid(), '$nohidee')" \
+  "select delete_account(auth.uid())" \
   "$nohidee" \
   "select (select count(*) from profiles where id = '$nohidee')
         || '/' || (select count(*) from person_hides where member = '$nohidee' or hidden = '$nohidee')"
@@ -286,8 +286,8 @@ insert into profiles (id, name, avatar) values
 SQL
 
 race "hide post as a member being deleted" \
-  "select hide_post('$missing_post')" \
-  "select delete_account()" \
+  "select hide_post(auth.uid(), '$missing_post')" \
+  "select delete_account(auth.uid())" \
   "$caller_post" \
   "select (select count(*) from profiles where id = '$caller_post')
         || '/' || (select count(*) from post_hides where member = '$caller_post')" \
@@ -295,8 +295,8 @@ race "hide post as a member being deleted" \
 echo "PASS hide_post locks the caller's profile"
 
 race "hide person as a member being deleted" \
-  "select hide_person('$missing_user')" \
-  "select delete_account()" \
+  "select hide_person(auth.uid(), '$missing_user')" \
+  "select delete_account(auth.uid())" \
   "$caller_person" \
   "select (select count(*) from profiles where id = '$caller_person')
         || '/' || (select count(*) from person_hides where member = '$caller_person')" \
@@ -317,8 +317,8 @@ insert into profiles (id, name, avatar, is_admin) values
 SQL
 
 race "admin name reset" \
-  "select admin_reset_name('$name_user', true)" \
-  "select set_profile('Renamed', 0)" \
+  "select admin_reset_name(auth.uid(), '$name_user', true)" \
+  "select set_profile(auth.uid(), 'Renamed', 0)" \
   "$name_user" \
   "select (select count(*) from profiles where id = '$name_user' and not name_locked)
         || '/' || (select count(*) from profiles where id = '$name_user' and name not like 'Reader %')" \

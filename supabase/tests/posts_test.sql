@@ -8,11 +8,11 @@ begin
     ('c0c00000-0000-4000-8000-00000000000c', 'carol@example.com'),
     ('f00d0000-0000-4000-8000-00000000000d', 'nadia@example.com');
   perform tests.as_user('a0a00000-0000-4000-8000-00000000000a');
-  perform set_profile('Alice', 1);
+  perform set_profile(auth.uid(), 'Alice', 1);
   perform tests.as_user('b0b00000-0000-4000-8000-00000000000b');
-  perform set_profile('Bob', 2);
+  perform set_profile(auth.uid(), 'Bob', 2);
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform set_profile('Carol', 3);
+  perform set_profile(auth.uid(), 'Carol', 3);
   perform tests.as_owner();
   raise notice 'PASS seed users and profiles';
 end $$;
@@ -22,22 +22,22 @@ declare
   v_post uuid;
 begin
   perform tests.as_user('a0a00000-0000-4000-8000-00000000000a');
-  select create_post('painting:seed') into v_post;
+  select create_post(auth.uid(), 'painting:seed') into v_post;
   if v_post is null then
     raise exception 'create_post returned no id';
   end if;
-  perform tests.expect_error($q$select create_post('painting:seed')$q$, 'already_posted');
-  perform tests.expect_error($q$select create_post('painting:moon')$q$, 'unknown_code');
-  perform tests.expect_error($q$select create_post('hours:20')$q$, 'unknown_code');
+  perform tests.expect_error($q$select create_post(auth.uid(), 'painting:seed')$q$, 'already_posted');
+  perform tests.expect_error($q$select create_post(auth.uid(), 'painting:moon')$q$, 'unknown_code');
+  perform tests.expect_error($q$select create_post(auth.uid(), 'hours:20')$q$, 'unknown_code');
 
   perform tests.as_user('f00d0000-0000-4000-8000-00000000000d');
-  perform tests.expect_error($q$select create_post('painting:seed')$q$, 'no_profile');
+  perform tests.expect_error($q$select create_post(auth.uid(), 'painting:seed')$q$, 'no_profile');
 
   perform tests.as_user(null);
-  perform tests.expect_error($q$select create_post('painting:seed')$q$, 'not_signed_in');
+  perform tests.expect_error($q$select create_post(auth.uid(), 'painting:seed')$q$, 'not_signed_in');
 
   perform tests.as_anon();
-  perform tests.expect_error($q$select create_post('painting:seed')$q$, 'permission denied for function');
+  perform tests.expect_error($q$select create_post(auth.uid(), 'painting:seed')$q$, 'permission denied for function');
   perform tests.as_owner();
   raise notice 'PASS one post per known code, for members only';
 end $$;
@@ -57,7 +57,7 @@ declare
 begin
   perform tests.as_user('b0b00000-0000-4000-8000-00000000000b');
   foreach v_code in array v_codes loop
-    perform create_post(v_code);
+    perform create_post(auth.uid(), v_code);
   end loop;
   select count(*) into v_rows from my_post_codes() as c(code);
   if v_rows <> 24 then
@@ -134,7 +134,7 @@ begin
     raise exception 'expected 25 posts before paging, found %', v_rows;
   end if;
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform create_post('painting:sea');
+  perform create_post(auth.uid(), 'painting:sea');
 
   perform tests.as_anon();
   select array_agg(id) into v_ids from feed();
@@ -181,8 +181,8 @@ begin
     and code = 'painting:seed';
 
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform react(v_post, 'amen');
-  perform react(v_post, 'well_done');
+  perform react(auth.uid(), v_post, 'amen');
+  perform react(auth.uid(), v_post, 'well_done');
   select * into v_row from feed(p_limit => 50) where id = v_post;
   if v_row.amen <> 0 or v_row.well_done <> 1 or v_row.keep_going <> 0 then
     raise exception 'switching the reaction left counts %/%/%',
@@ -192,17 +192,17 @@ begin
     raise exception 'C saw reaction "%" mine %', v_row.my_reaction, v_row.is_mine;
   end if;
 
-  perform react(v_post, null);
+  perform react(auth.uid(), v_post, null);
   select * into v_row from feed(p_limit => 50) where id = v_post;
   if v_row.well_done <> 0 or v_row.my_reaction is not null then
     raise exception 'removing the reaction left % and "%"', v_row.well_done, v_row.my_reaction;
   end if;
 
-  perform tests.expect_error(format('select react(%L, %L)', v_post, 'love'), 'bad_kind');
+  perform tests.expect_error(format('select react(auth.uid(), %L, %L)', v_post, 'love'), 'bad_kind');
   perform tests.as_user('f00d0000-0000-4000-8000-00000000000d');
-  perform tests.expect_error(format('select react(%L, %L)', v_post, 'amen'), 'no_profile');
+  perform tests.expect_error(format('select react(auth.uid(), %L, %L)', v_post, 'amen'), 'no_profile');
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform react(gen_random_uuid(), 'amen');
+  perform react(auth.uid(), gen_random_uuid(), 'amen');
   perform tests.as_owner();
   raise notice 'PASS one reaction per person, changeable and removable';
 end $$;
@@ -218,8 +218,8 @@ begin
     and code = 'painting:seed';
 
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform hide_post(v_post);
-  perform hide_post(v_post);
+  perform hide_post(auth.uid(), v_post);
+  perform hide_post(auth.uid(), v_post);
   select count(*) into v_rows from feed(p_limit => 50) where id = v_post;
   if v_rows <> 0 then
     raise exception 'C still sees the post C hid';
@@ -236,7 +236,7 @@ begin
   end if;
 
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform hide_person('b0b00000-0000-4000-8000-00000000000b');
+  perform hide_person(auth.uid(), 'b0b00000-0000-4000-8000-00000000000b');
   select count(*) into v_rows from feed(p_limit => 50)
   where author = 'b0b00000-0000-4000-8000-00000000000b';
   if v_rows <> 0 then
@@ -265,7 +265,7 @@ begin
   end if;
 
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform unhide_person('b0b00000-0000-4000-8000-00000000000b');
+  perform unhide_person(auth.uid(), 'b0b00000-0000-4000-8000-00000000000b');
   select count(*) into v_rows from feed(p_limit => 50)
   where author = 'b0b00000-0000-4000-8000-00000000000b';
   if v_rows <> 24 then
@@ -276,7 +276,7 @@ begin
     raise exception 'hidden_people still lists % people', v_rows;
   end if;
   perform tests.expect_error(
-    $q$select hide_person('c0c00000-0000-4000-8000-00000000000c')$q$, 'not_allowed');
+    $q$select hide_person(auth.uid(), 'c0c00000-0000-4000-8000-00000000000c')$q$, 'not_allowed');
   perform tests.as_owner();
   raise notice 'PASS hides only affect the person who hides';
 end $$;
@@ -292,14 +292,14 @@ begin
   -- A caller with no profile cannot hide: the app maps 42501 to a lost
   -- session, so the menu that is only shown to members never pretends (R33).
   perform tests.as_user('f00d0000-0000-4000-8000-00000000000d');
-  perform tests.expect_error_state(format('select hide_post(%L)', v_post), '42501');
+  perform tests.expect_error_state(format('select hide_post(auth.uid(), %L)', v_post), '42501');
   perform tests.expect_error_state(
-    $q$select hide_person('b0b00000-0000-4000-8000-00000000000b')$q$, '42501');
+    $q$select hide_person(auth.uid(), 'b0b00000-0000-4000-8000-00000000000b')$q$, '42501');
 
   -- A target that is already gone is not an error.
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform hide_post(gen_random_uuid());
-  perform hide_person(gen_random_uuid());
+  perform hide_post(auth.uid(), gen_random_uuid());
+  perform hide_person(auth.uid(), gen_random_uuid());
 
   perform tests.as_owner();
   raise notice 'PASS hides need a caller profile and ignore a gone target';
@@ -339,7 +339,7 @@ begin
   select id into v_post from posts where author = 'a0a00000-0000-4000-8000-00000000000a'
     and code = 'painting:seed';
   perform tests.as_user('c0c00000-0000-4000-8000-00000000000c');
-  perform react(v_post, 'amen');
+  perform react(auth.uid(), v_post, 'amen');
   perform tests.as_owner();
   select count(*) into v_rows from reactions where post = v_post;
   if v_rows <> 1 then
@@ -347,13 +347,13 @@ begin
   end if;
 
   perform tests.as_user('b0b00000-0000-4000-8000-00000000000b');
-  perform tests.expect_error(format('select delete_post(%L)', v_post), 'not_allowed');
+  perform tests.expect_error(format('select delete_post(auth.uid(), %L)', v_post), 'not_allowed');
   if not exists (select 1 from feed(p_limit => 50) where id = v_post) then
     raise exception 'a refused delete removed the post';
   end if;
 
   perform tests.as_user('a0a00000-0000-4000-8000-00000000000a');
-  perform delete_post(v_post);
+  perform delete_post(auth.uid(), v_post);
   perform tests.as_owner();
   if exists (select 1 from posts where id = v_post) then
     raise exception 'the post survived its delete';
@@ -379,11 +379,11 @@ begin
   select count(*) into v_c_posts from posts where author = 'c0c00000-0000-4000-8000-00000000000c';
 
   perform tests.as_user('a0a00000-0000-4000-8000-00000000000a');
-  select create_post('painting:seed') into v_post;
-  perform react(v_c_post, 'amen');
-  perform hide_post(v_c_post);
-  perform hide_person('b0b00000-0000-4000-8000-00000000000b');
-  perform delete_account();
+  select create_post(auth.uid(), 'painting:seed') into v_post;
+  perform react(auth.uid(), v_c_post, 'amen');
+  perform hide_post(auth.uid(), v_c_post);
+  perform hide_person(auth.uid(), 'b0b00000-0000-4000-8000-00000000000b');
+  perform delete_account(auth.uid());
   perform tests.as_owner();
 
   if exists (select 1 from auth.users where id = 'a0a00000-0000-4000-8000-00000000000a') then
@@ -439,4 +439,49 @@ begin
     'permission denied');
   perform tests.as_owner();
   raise notice 'PASS direct table access is denied';
+end $$;
+
+do $$
+declare
+  v_me uuid;
+  v_other uuid;
+  v_post uuid;
+  v_before bigint[];
+  v_after bigint[];
+begin
+  perform tests.as_owner();
+  select id into v_me from profiles order by id limit 1;
+  select id into v_other from profiles where id <> v_me order by id limit 1;
+  select id into v_post from posts limit 1;
+  v_before := array[
+    (select count(*) from auth.users), (select count(*) from profiles),
+    (select count(*) from posts), (select count(*) from reactions),
+    (select count(*) from post_hides), (select count(*) from person_hides),
+    (select count(*) from posts where hidden_by_admin)];
+
+  -- A request started for another account (a stale token swap) does nothing.
+  perform tests.as_user(v_me);
+  perform tests.expect_error(format('select set_profile(%L, %L, 1)', v_other, 'Someone Else'), 'wrong_account');
+  perform tests.expect_error(format('select create_post(%L, %L)', v_other, 'painting:hills'), 'wrong_account');
+  perform tests.expect_error(format('select delete_post(%L, %L)', v_other, v_post), 'wrong_account');
+  perform tests.expect_error(format('select react(%L, %L, %L)', v_other, v_post, 'amen'), 'wrong_account');
+  perform tests.expect_error(format('select hide_post(%L, %L)', v_other, v_post), 'wrong_account');
+  perform tests.expect_error(format('select hide_person(%L, %L)', v_other, v_other), 'wrong_account');
+  perform tests.expect_error(format('select unhide_person(%L, %L)', v_other, v_other), 'wrong_account');
+  perform tests.expect_error(format('select delete_account(%L)', v_other), 'wrong_account');
+  perform tests.expect_error(format('select admin_set_hidden(%L, %L, true)', v_other, v_post), 'wrong_account');
+  perform tests.expect_error(format('select admin_delete_post(%L, %L)', v_other, v_post), 'wrong_account');
+  perform tests.expect_error(format('select admin_reset_name(%L, %L, false)', v_other, v_other), 'wrong_account');
+  perform tests.expect_error(format('select delete_account(%L)', null), 'wrong_account');
+
+  perform tests.as_owner();
+  v_after := array[
+    (select count(*) from auth.users), (select count(*) from profiles),
+    (select count(*) from posts), (select count(*) from reactions),
+    (select count(*) from post_hides), (select count(*) from person_hides),
+    (select count(*) from posts where hidden_by_admin)];
+  if v_after is distinct from v_before then
+    raise exception 'a wrong-account call changed rows: % -> %', v_before, v_after;
+  end if;
+  raise notice 'PASS every change refuses a request started for another account';
 end $$;

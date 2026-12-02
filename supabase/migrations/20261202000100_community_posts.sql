@@ -85,12 +85,13 @@ language sql stable security definer set search_path = public as $$
   select p.code from posts p where p.author = auth.uid()
 $$;
 
-create function public.create_post(p_code text) returns uuid
+create function public.create_post(p_as uuid, p_code text) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
   v_id uuid;
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -115,11 +116,12 @@ begin
 end;
 $$;
 
-create function public.delete_post(p_post uuid) returns void
+create function public.delete_post(p_as uuid, p_post uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -131,11 +133,12 @@ begin
 end;
 $$;
 
-create function public.react(p_post uuid, p_kind text) returns void
+create function public.react(p_as uuid, p_post uuid, p_kind text) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -169,11 +172,12 @@ begin
 end;
 $$;
 
-create function public.hide_post(p_post uuid) returns void
+create function public.hide_post(p_as uuid, p_post uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -201,11 +205,12 @@ begin
 end;
 $$;
 
-create function public.hide_person(p_user uuid) returns void
+create function public.hide_person(p_as uuid, p_user uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -236,11 +241,12 @@ begin
 end;
 $$;
 
-create function public.unhide_person(p_user uuid) returns void
+create function public.unhide_person(p_as uuid, p_user uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -259,11 +265,12 @@ language sql stable security definer set search_path = public as $$
   order by ph.created_at desc
 $$;
 
-create function public.delete_account() returns void
+create function public.delete_account(p_as uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception 'not_signed_in';
   end if;
@@ -276,22 +283,22 @@ $$;
 revoke execute on function public.allowed_code(text) from public, anon, authenticated;
 revoke execute on function public.feed(timestamptz, uuid, int) from public, anon, authenticated;
 revoke execute on function public.my_post_codes() from public, anon, authenticated;
-revoke execute on function public.create_post(text) from public, anon, authenticated;
-revoke execute on function public.delete_post(uuid) from public, anon, authenticated;
-revoke execute on function public.react(uuid, text) from public, anon, authenticated;
-revoke execute on function public.hide_post(uuid) from public, anon, authenticated;
-revoke execute on function public.hide_person(uuid) from public, anon, authenticated;
-revoke execute on function public.unhide_person(uuid) from public, anon, authenticated;
+revoke execute on function public.create_post(uuid, text) from public, anon, authenticated;
+revoke execute on function public.delete_post(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.react(uuid, uuid, text) from public, anon, authenticated;
+revoke execute on function public.hide_post(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.hide_person(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.unhide_person(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.hidden_people() from public, anon, authenticated;
-revoke execute on function public.delete_account() from public, anon, authenticated;
+revoke execute on function public.delete_account(uuid) from public, anon, authenticated;
 
 grant execute on function public.feed(timestamptz, uuid, int) to anon, authenticated;
 grant execute on function public.my_post_codes() to authenticated;
-grant execute on function public.create_post(text) to authenticated;
-grant execute on function public.delete_post(uuid) to authenticated;
-grant execute on function public.react(uuid, text) to authenticated;
-grant execute on function public.hide_post(uuid) to authenticated;
-grant execute on function public.hide_person(uuid) to authenticated;
-grant execute on function public.unhide_person(uuid) to authenticated;
+grant execute on function public.create_post(uuid, text) to authenticated;
+grant execute on function public.delete_post(uuid, uuid) to authenticated;
+grant execute on function public.react(uuid, uuid, text) to authenticated;
+grant execute on function public.hide_post(uuid, uuid) to authenticated;
+grant execute on function public.hide_person(uuid, uuid) to authenticated;
+grant execute on function public.unhide_person(uuid, uuid) to authenticated;
 grant execute on function public.hidden_people() to authenticated;
-grant execute on function public.delete_account() to authenticated;
+grant execute on function public.delete_account(uuid) to authenticated;

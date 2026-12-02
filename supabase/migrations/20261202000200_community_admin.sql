@@ -38,9 +38,10 @@ begin
 end;
 $$;
 
-create function public.admin_set_hidden(p_post uuid, p_hidden bool) returns void
+create function public.admin_set_hidden(p_as uuid, p_post uuid, p_hidden bool) returns void
 language plpgsql security definer set search_path = public as $$
 begin
+  perform public.caller_is(p_as);
   if not exists (select 1 from profiles p where p.id = auth.uid() and p.is_admin) then
     raise exception 'not_allowed';
   end if;
@@ -49,9 +50,10 @@ begin
 end;
 $$;
 
-create function public.admin_delete_post(p_post uuid) returns void
+create function public.admin_delete_post(p_as uuid, p_post uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
+  perform public.caller_is(p_as);
   if not exists (select 1 from profiles p where p.id = auth.uid() and p.is_admin) then
     raise exception 'not_allowed';
   end if;
@@ -61,11 +63,12 @@ begin
 end;
 $$;
 
-create function public.admin_reset_name(p_user uuid, p_lock bool) returns text
+create function public.admin_reset_name(p_as uuid, p_user uuid, p_lock bool) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   v_name text := 'Reader ' || lpad((floor(random() * 10000))::int::text, 4, '0');
 begin
+  perform public.caller_is(p_as);
   if not exists (select 1 from profiles p where p.id = auth.uid() and p.is_admin) then
     raise exception 'not_allowed';
   end if;
@@ -85,11 +88,11 @@ end;
 $$;
 
 revoke execute on function public.admin_posts(text, int, int) from public, anon, authenticated;
-revoke execute on function public.admin_set_hidden(uuid, bool) from public, anon, authenticated;
-revoke execute on function public.admin_delete_post(uuid) from public, anon, authenticated;
-revoke execute on function public.admin_reset_name(uuid, bool) from public, anon, authenticated;
+revoke execute on function public.admin_set_hidden(uuid, uuid, bool) from public, anon, authenticated;
+revoke execute on function public.admin_delete_post(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.admin_reset_name(uuid, uuid, bool) from public, anon, authenticated;
 
 grant execute on function public.admin_posts(text, int, int) to authenticated;
-grant execute on function public.admin_set_hidden(uuid, bool) to authenticated;
-grant execute on function public.admin_delete_post(uuid) to authenticated;
-grant execute on function public.admin_reset_name(uuid, bool) to authenticated;
+grant execute on function public.admin_set_hidden(uuid, uuid, bool) to authenticated;
+grant execute on function public.admin_delete_post(uuid, uuid) to authenticated;
+grant execute on function public.admin_reset_name(uuid, uuid, bool) to authenticated;

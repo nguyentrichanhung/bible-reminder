@@ -43,7 +43,21 @@ language sql immutable as $$
   select regexp_replace(p_name, '^[[:space:]\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[[:space:]\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$', '', 'g')
 $$;
 
-create function public.set_profile(p_name text, p_avatar int)
+-- Every change names the account the app started it for. A request that
+-- reaches the server under another session's token does nothing.
+create function public.caller_is(p_as uuid) returns void
+language plpgsql stable as $$
+begin
+  if auth.uid() is null then
+    raise exception using errcode = 'P0001', message = 'not_signed_in';
+  end if;
+  if p_as is distinct from auth.uid() then
+    raise exception using errcode = 'P0001', message = 'wrong_account';
+  end if;
+end;
+$$;
+
+create function public.set_profile(p_as uuid, p_name text, p_avatar int)
 returns table(id uuid, name text, avatar int, is_admin bool, name_locked bool, name_changed_at timestamptz)
 language plpgsql security definer set search_path = public as $$
 declare
@@ -53,6 +67,7 @@ declare
   v_old profiles;
   v_allowed timestamptz;
 begin
+  perform public.caller_is(p_as);
   if v_uid is null then
     raise exception using errcode = 'P0001', message = 'not_signed_in';
   end if;
@@ -103,12 +118,13 @@ end;
 $$;
 
 revoke execute on function public.trim_profile_name(text) from public, anon, authenticated;
+revoke execute on function public.caller_is(uuid) from public, anon, authenticated;
 revoke execute on function public.ping() from public;
 revoke execute on function public.my_profile() from public;
-revoke execute on function public.set_profile(text, int) from public;
+revoke execute on function public.set_profile(uuid, text, int) from public;
 revoke execute on function public.my_profile() from anon;
-revoke execute on function public.set_profile(text, int) from anon;
+revoke execute on function public.set_profile(uuid, text, int) from anon;
 
 grant execute on function public.ping() to anon, authenticated;
 grant execute on function public.my_profile() to authenticated;
-grant execute on function public.set_profile(text, int) to authenticated;
+grant execute on function public.set_profile(uuid, text, int) to authenticated;
