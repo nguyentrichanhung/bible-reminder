@@ -12,6 +12,15 @@ import 'fakes/fake_community.dart';
 HiddenPerson person(String id, String name, int avatar) =>
     HiddenPerson(id: id, name: name, avatar: avatar);
 
+Profile reader(String id) => Profile(
+  id: id,
+  name: 'Reader',
+  avatar: 0,
+  isAdmin: false,
+  nameLocked: false,
+  nameChangedAt: null,
+);
+
 void main() {
   late FakeCommunityApi api;
   late FakeCommunityAuth auth;
@@ -130,6 +139,26 @@ void main() {
     expect(find.text(S.cantReach), findsNothing);
     expect(controller.state, CommunityState.signedOut);
     expect(auth.signOuts, 1);
+  });
+
+  testWidgets('another account closes the list', (tester) async {
+    auth.userId = 'me';
+    api.profile = reader('me');
+    api.hidden = [person('u1', 'Grace', 2)];
+    final controller = await show(tester);
+    await controller.start();
+    expect(find.text('Grace'), findsOneWidget);
+
+    // The list belongs to the account that opened it (R26a).
+    api.profile = reader('other');
+    api.hidden = [person('u2', 'Ada', 4)];
+    auth.signedInAs('other');
+    await tester.pumpAndSettle();
+
+    expect(controller.profile?.id, 'other');
+    expect(find.byType(HiddenPeopleScreen), findsNothing);
+    expect(find.text('Ada'), findsNothing);
+    expect(find.text('open hidden people'), findsOneWidget);
   });
 
   testWidgets('a revoked session on Unhide clears the account', (tester) async {

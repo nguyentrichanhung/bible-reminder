@@ -404,6 +404,55 @@ void main() {
     expect(auth.signOuts, 0);
   });
 
+  test('a sign-out empties the feed before the reload lands', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    expect(controller.posts, hasLength(1));
+
+    final hold = auth.holdSignOut = Completer<void>();
+    final signingOut = controller.signOut();
+
+    // The session is over at once: nothing it loaded stays on screen (R26a).
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(controller.posts, isEmpty);
+
+    hold.complete();
+    await signingOut;
+  });
+
+  test(
+    'an account change during a reload still loads the newest account',
+    () async {
+      api.feedPosts = [post('a1', author: 'me')];
+      auth.userId = 'me';
+      api.profile = reader();
+      final controller = await started();
+
+      // B's first page is on its way when C signs in.
+      final holdB = api.holdNext('feed');
+      api.profile = reader(id: 'b', name: 'Bob');
+      auth.signedInAs('b');
+      await pumpEventQueue();
+      expect(api.count('feed'), 2);
+
+      api.feedPosts = [post('c1')];
+      api.profile = reader(id: 'c', name: 'Cara');
+      auth.signedInAs('c');
+      await pumpEventQueue();
+      expect(controller.profile?.name, 'Cara');
+      expect(controller.posts.map((p) => p.id), ['c1']);
+
+      // B's late page never lands in C's feed (R26a).
+      holdB.complete();
+      await pumpEventQueue();
+      expect(controller.posts.map((p) => p.id), ['c1']);
+      expect(api.count('feed'), 3);
+    },
+  );
+
   test('a sign-out drops the feed and pages it again from the top', () async {
     api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
     auth.userId = 'me';

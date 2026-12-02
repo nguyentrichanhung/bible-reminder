@@ -29,25 +29,42 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
   List<HiddenPerson>? _people;
   bool _failed = false;
 
+  /// The account this list was opened for (R26a).
+  late final int _generation = widget.community.generation;
+
   /// The rows whose unhide is in flight, so each pill disables itself.
   final _unhiding = <String>{};
 
   @override
   void initState() {
     super.initState();
+    widget.community.addListener(_checkIdentity);
     _load();
+  }
+
+  @override
+  void dispose() {
+    widget.community.removeListener(_checkIdentity);
+    super.dispose();
+  }
+
+  /// One person's hidden list is not another's: a new identity closes the page
+  /// rather than showing it (R26a).
+  void _checkIdentity() {
+    if (widget.community.generation != _generation) _close();
   }
 
   Future<void> _load() async {
     try {
       final people = await widget.community.hiddenPeople();
-      if (mounted) setState(() => _people = people);
+      if (!mounted || widget.community.generation != _generation) return;
+      setState(() => _people = people);
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (error.failure == CommunityFailure.signedOut) {
         // The session is gone, so Settings no longer shows its Community
         // section; going back is more honest than a reachability line.
-        _leaveRevoked();
+        _close();
         return;
       }
       setState(() => _failed = true);
@@ -62,9 +79,10 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// Goes back once when the session is revoked. A second failing request must
-  /// not pop the page behind this one.
-  void _leaveRevoked() {
+  /// Goes back once when this list no longer belongs here: the session was
+  /// revoked or another account took over. A second failing request must not
+  /// pop the page behind this one.
+  void _close() {
     if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
   }
 
@@ -78,7 +96,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (error.failure == CommunityFailure.signedOut) {
-        _leaveRevoked();
+        _close();
       } else {
         _report(S.cantReach);
       }

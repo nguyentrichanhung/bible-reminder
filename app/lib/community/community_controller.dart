@@ -120,6 +120,10 @@ class CommunityController extends ChangeNotifier {
   /// that started for an older session cannot touch the current one.
   int _account = 0;
 
+  /// The identity token: it changes whenever the signed-in account does, so a
+  /// screen can tell that the data it loaded belongs to someone else (R26a).
+  int get generation => _account;
+
   /// The session the controller is already loading or showing. An auth event
   /// for it repeats what [signIn] or an earlier event started, so it must not
   /// supersede that load.
@@ -129,9 +133,10 @@ class CommunityController extends ChangeNotifier {
   /// late cannot land in a newer feed.
   int _feed = 0;
 
-  /// True while an identity change reloads the first page, so its own loss
-  /// path cannot wait on the load it came from.
-  bool _reloading = false;
+  /// The account generation a reload is running for, and that reload. A
+  /// second trigger for the same identity joins it; a newer identity starts its
+  /// own, and the older page dies with its generation (R26a).
+  int? _reloading;
   Future<void>? _reloadFuture;
 
   /// The sign-out in flight. Every trigger joins it, so a burst of losses makes
@@ -342,6 +347,7 @@ class CommunityController extends ChangeNotifier {
   /// when nothing was published.
   Future<String?> _signIn(SignInProvider provider) async {
     final attempt = _account;
+    final before = _auth!.userId;
     final bool signedIn;
     try {
       signedIn = await _auth!.signIn(provider);
@@ -356,6 +362,11 @@ class CommunityController extends ChangeNotifier {
     if (!signedIn || _disposed) return null;
     _markSignedIn();
     _sessionUserId = _auth!.userId;
+    // Another person signs in from nothing, before the account load (R26a).
+    if (_auth!.userId != before) {
+      _beginIdentity();
+      _notify();
+    }
     final userId = _auth!.userId;
     final account = _account;
     try {
@@ -751,7 +762,10 @@ class CommunityController extends ChangeNotifier {
     final account = _account;
     final userId = _auth!.userId;
     if (userId == null) {
-      _clearSession();
+      // A guest reads the public feed and has no account to load.
+      _profile = null;
+      _postedCodes.clear();
+      _state = CommunityState.signedOut;
       return;
     }
     final profile = await _api!.myProfile();
@@ -786,64 +800,61 @@ class CommunityController extends ChangeNotifier {
   /// Clears the session locally. It never calls the auth API: a null event and
   /// a `signedOut` failure reach this the same way (R12).
   void _clearSession() {
-    _account++;
+    _beginIdentity();
     _sessionUserId = null;
-    _profile = null;
-    _postedCodes.clear();
     _state = CommunityState.signedOut;
     unawaited(_sessionFlag.write(false));
   }
 
-  /// Forgets everything the previous identity loaded and loads the first page
-  /// for whoever holds the session now (R26). A change that lands during a
-  /// load joins it. A feed that has not started yet is left to its first start.
+  /// Starts over for a new identity: the rows, the paging, the holds and every
+  /// per-account cache are gone in this tick, before any await (R26a).
+  void _beginIdentity() {
+    _account++;
+    _profile = null;
+    _postedCodes.clear();
+    _unhiding.clear();
+    _dropFeed();
+  }
+
+  /// Loads the first page for the current identity, once. A newer identity
+  /// always starts its own reload; the older one publishes nothing (R26a).
   Future<void> _reloadFeed() {
-    if (_reloading) return Future<void>.value();
+    final account = _account;
     final pending = _reloadFuture;
-    if (pending != null) return pending;
-    final future = _reloadFuture = _reload();
+    if (pending != null && _reloading == account) return pending;
+    final future = _reload(account);
+    _reloading = account;
+    _reloadFuture = future;
     unawaited(
       future
           .whenComplete(() {
-            if (identical(_reloadFuture, future)) _reloadFuture = null;
+            if (!identical(_reloadFuture, future)) return;
+            _reloading = null;
+            _reloadFuture = null;
           })
           .then((_) {}, onError: (Object _) {}),
     );
     return future;
   }
 
-  Future<void> _reload() async {
-    _reloading = true;
+  Future<void> _reload(int account) async {
+    final api = _api;
+    if (api == null || _startFuture == null) return;
+    final feed = _feed;
     try {
-      while (true) {
-        _dropFeed();
-        final api = _api;
-        if (api == null || _startFuture == null) return;
-        final feed = _feed;
-        final account = _account;
-        try {
-          final page = await api.feed(limit: _pageSize);
-          if (_gone(feed: feed)) {
-            // Another identity arrived while this page was on its way.
-            if (account != _account) continue;
-            return;
-          }
-          _keep(page);
-          _notify();
-          return;
-        } on CommunityException catch (error) {
-          final lost = await _lostSession(account, error);
-          // A member whose page failed sees cantReach; a session that is gone
-          // keeps its join tile.
-          if (!lost && _auth!.userId != null && !_gone(account: account)) {
-            _state = CommunityState.unavailable;
-            _notify();
-          }
-          return;
-        }
+      final page = await api.feed(limit: _pageSize);
+      if (_gone(account: account, feed: feed)) return;
+      _keep(page);
+      _notify();
+    } on CommunityException catch (error) {
+      if (_gone(account: account)) return;
+      final lost = await _lostSession(account, error);
+      // A member whose page failed sees cantReach; a session that is gone
+      // keeps its join tile.
+      if (!lost && _auth!.userId != null && !_gone(account: account)) {
+        _state = CommunityState.unavailable;
+        _notify();
       }
-    } finally {
-      _reloading = false;
     }
   }
 
@@ -905,6 +916,8 @@ class CommunityController extends ChangeNotifier {
     if (id == null) {
       // A null can land after a newer session is already current.
       if (_auth!.userId != null) return;
+      // The SDK's first event for a guest is a null: nothing was lost (R24a).
+      if (_sessionUserId == null && !_sessionFlag.value) return;
       _clearSession();
       _notify();
       await _reloadFeed();
@@ -915,7 +928,9 @@ class CommunityController extends ChangeNotifier {
     if (id == _sessionUserId) return;
     _sessionUserId = id;
     _markSignedIn();
-    _account++;
+    // The previous account's rows and caches are gone before the load (R26a).
+    _beginIdentity();
+    _notify();
     final account = _account;
     try {
       await _loadAccount();
