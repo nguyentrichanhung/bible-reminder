@@ -99,6 +99,9 @@ class CommunityController extends ChangeNotifier {
   List<SignInProvider> get providers => _auth?.providers ?? const [];
 
   StreamSubscription<String?>? _session;
+
+  /// The reactions and shares in flight, keyed by account and target, so an
+  /// old account's held call neither blocks nor frees the next one's (R27a).
   final _reacting = <String>{};
   final _sharing = <String>{};
 
@@ -422,7 +425,8 @@ class CommunityController extends ChangeNotifier {
 
   Future<void> react(String postId, Reaction kind) async {
     final api = _api;
-    if (api == null || !_reacting.add(postId)) return;
+    final key = '$_account/$postId';
+    if (api == null || !_reacting.add(key)) return;
     try {
       final index = _posts.indexWhere((post) => post.id == postId);
       if (index < 0) return;
@@ -448,7 +452,7 @@ class CommunityController extends ChangeNotifier {
         rethrow;
       }
     } finally {
-      _reacting.remove(postId);
+      _reacting.remove(key);
     }
   }
 
@@ -521,8 +525,9 @@ class CommunityController extends ChangeNotifier {
 
   Future<void> share(String code) async {
     final api = _api;
-    if (api == null || !_sharing.add(code)) return;
     final account = _account;
+    final key = '$account/$code';
+    if (api == null || !_sharing.add(key)) return;
     final user = _auth!.userId;
     try {
       await api.createPost(code);
@@ -540,7 +545,7 @@ class CommunityController extends ChangeNotifier {
       await _lostSession(account, error, user: user);
       rethrow;
     } finally {
-      _sharing.remove(code);
+      _sharing.remove(key);
     }
   }
 

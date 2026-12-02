@@ -681,6 +681,34 @@ void main() {
     },
   );
 
+  test('a held share or reaction does not block the next account', () async {
+    api.feedPosts = [post('p1')];
+    auth.userId = 'me';
+    api.profile = reader();
+    final controller = await started();
+    final shareHold = api.holdNext('createPost');
+    final reactHold = api.holdNext('react');
+    final sharing = controller.share('set:light');
+    final reacting = controller.react('p1', Reaction.amen);
+    await pumpEventQueue();
+
+    api.profile = reader(id: 'other', name: 'Ruth');
+    auth.signedInAs('other');
+    await pumpEventQueue();
+
+    // The new account's own taps go out while the old ones are still held.
+    await controller.share('set:light');
+    await controller.react('p1', Reaction.amen);
+    expect(api.count('createPost'), 2);
+    expect(api.count('react'), 2);
+    expect(controller.postedCodes, contains('set:light'));
+
+    shareHold.complete();
+    reactHold.complete();
+    await sharing;
+    await reacting;
+  });
+
   test(
     'a deletion that lands after an account change leaves it signed in',
     () async {
