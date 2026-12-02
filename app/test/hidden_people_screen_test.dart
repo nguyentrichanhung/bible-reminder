@@ -32,9 +32,13 @@ void main() {
 
   /// Pushes the screen from a host page, the way Settings opens it, so a
   /// revoked session can be seen going back.
-  Future<CommunityController> show(WidgetTester tester) async {
-    final controller = CommunityController(api: api, auth: auth);
-    addTearDown(controller.dispose);
+  Future<CommunityController> show(
+    WidgetTester tester, {
+    CommunityController? community,
+    bool settle = true,
+  }) async {
+    final controller = community ?? CommunityController(api: api, auth: auth);
+    if (community == null) addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: editorialTheme,
@@ -55,7 +59,12 @@ void main() {
       ),
     );
     await tester.tap(find.text('open hidden people'));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
     return controller;
   }
 
@@ -159,6 +168,30 @@ void main() {
     expect(find.byType(HiddenPeopleScreen), findsNothing);
     expect(find.text('Ada'), findsNothing);
     expect(find.text('open hidden people'), findsOneWidget);
+  });
+
+  testWidgets('another account during the first load closes the list', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    api.profile = reader('me');
+    api.hidden = [person('u1', 'Grace', 2)];
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+    await controller.start();
+    final first = api.holdNext('hiddenPeople');
+    await show(tester, community: controller, settle: false);
+
+    // The identity changes before the list that was asked for arrives.
+    api.profile = reader('other');
+    auth.signedInAs('other');
+    await tester.pump();
+    first.complete();
+    await tester.pumpAndSettle();
+
+    expect(controller.profile?.id, 'other');
+    expect(find.byType(HiddenPeopleScreen), findsNothing);
+    expect(find.text('Grace'), findsNothing);
   });
 
   testWidgets('a revoked session on Unhide clears the account', (tester) async {

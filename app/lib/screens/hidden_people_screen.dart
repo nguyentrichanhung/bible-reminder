@@ -29,8 +29,9 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
   List<HiddenPerson>? _people;
   bool _failed = false;
 
-  /// The account this list was opened for (R26a).
-  late final int _generation = widget.community.generation;
+  /// The account this list was opened for (R26a), read before anything can
+  /// change it.
+  late final int _generation;
 
   /// The rows whose unhide is in flight, so each pill disables itself.
   final _unhiding = <String>{};
@@ -38,6 +39,7 @@ class _HiddenPeopleScreenState extends State<HiddenPeopleScreen> {
   @override
   void initState() {
     super.initState();
+    _generation = widget.community.generation;
     widget.community.addListener(_checkIdentity);
     _load();
   }
