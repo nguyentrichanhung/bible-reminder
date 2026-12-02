@@ -116,6 +116,14 @@ class CommunityController extends ChangeNotifier {
   /// Community the first time it opens, and [refresh] reloads it after that.
   Future<void> start() => _startFuture ??= _start();
 
+  /// Starts Community, or tries again after a start that ended unavailable, so
+  /// an explicit Share tap recovers without opening the tab (R30). Callers
+  /// that overlap share the attempt.
+  Future<void> retryStart() {
+    if (_state == CommunityState.unavailable) _startFuture = null;
+    return start();
+  }
+
   Future<void> _start() async {
     final api = _api;
     if (api == null) return;

@@ -140,6 +140,35 @@ void main() {
     expect(api.count('createPost'), 0);
   });
 
+  testWidgets('a Share tap retries a Community start that failed', (
+    tester,
+  ) async {
+    api.failures['feed'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    final controller = newController();
+    await show(tester, controller);
+
+    await tester.tap(find.text(S.share));
+    await tester.pumpAndSettle();
+    expect(find.text(S.cantReach), findsOneWidget);
+    expect(controller.state, CommunityState.unavailable);
+    expect(api.count('feed'), 1);
+    expect(api.count('createPost'), 0);
+
+    // The server is back, and the person taps Share again without opening the
+    // Community tab.
+    api.failures.clear();
+    auth.userId = 'me';
+    api.profile = profile();
+    await tester.tap(find.text(S.share));
+    await tester.pumpAndSettle();
+
+    expect(api.count('feed'), 2);
+    expect(controller.state, CommunityState.member);
+    expect(api.callsOf('createPost').single.args['code'], 'painting:seed');
+  });
+
   testWidgets('opening the page makes no call before a tap', (tester) async {
     final controller = newController();
     await show(tester, controller);
