@@ -253,9 +253,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             color: mine ? Palette.ink : Palette.tile,
             clipBehavior: Clip.antiAlias,
             shape: StadiumBorder(
-              side: BorderSide(
-                color: mine ? Palette.ink : Palette.hairline,
-              ),
+              side: BorderSide(color: mine ? Palette.ink : Palette.hairline),
             ),
             child: InkWell(
               customBorder: const StadiumBorder(),
@@ -286,8 +284,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _react(FeedPost post, Reaction kind) async {
+    // A tap that joins Community reacts to nothing: the person taps again
+    // (R29).
+    final member = _controller.state == CommunityState.member;
     if (!await ensureMember(context, _controller)) return;
-    if (!mounted) return;
+    if (!mounted || !member) return;
     await _act(() => _controller.react(post.id, kind));
   }
 
@@ -341,9 +342,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   void _report(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _loadMore() =>

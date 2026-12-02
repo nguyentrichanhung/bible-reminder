@@ -94,10 +94,7 @@ void main() {
   /// The app over a real store, with the Community controller from [setUp].
   /// Drags the feed down far enough to start a refresh.
   Future<void> pull(WidgetTester tester) async {
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, 300),
-    );
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 300));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
@@ -141,25 +138,26 @@ void main() {
     expect(find.text('Other Reader'), findsOneWidget);
   });
 
-  testWidgets('the feed shows nothing below the title while the first page loads', (
-    tester,
-  ) async {
-    api.feedPosts = [post('p1')];
-    final hold = api.holdNext('feed');
-    final loading = controller.start();
-    await show(tester);
+  testWidgets(
+    'the feed shows nothing below the title while the first page loads',
+    (tester) async {
+      api.feedPosts = [post('p1')];
+      final hold = api.holdNext('feed');
+      final loading = controller.start();
+      await show(tester);
 
-    expect(controller.state, CommunityState.loading);
-    expect(find.text(S.tabs[3]), findsOneWidget);
-    expect(find.text(S.noPosts), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(controller.state, CommunityState.loading);
+      expect(find.text(S.tabs[3]), findsOneWidget);
+      expect(find.text(S.noPosts), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
 
-    hold.complete();
-    await loading;
-    await tester.pump();
+      hold.complete();
+      await loading;
+      await tester.pump();
 
-    expect(find.text('Other Reader'), findsOneWidget);
-  });
+      expect(find.text('Other Reader'), findsOneWidget);
+    },
+  );
 
   testWidgets('unavailable shows one line and the other tabs still work', (
     tester,
@@ -192,9 +190,7 @@ void main() {
     final created = DateTime.now().subtract(const Duration(minutes: 5));
     api.profile = profile();
     auth.userId = 'me';
-    api.feedPosts = [
-      post('p1', name: 'Grace', avatar: 3, created: created),
-    ];
+    api.feedPosts = [post('p1', name: 'Grace', avatar: 3, created: created)];
 
     await controller.start();
     await show(tester);
@@ -237,10 +233,19 @@ void main() {
           .isSelected,
       isNot(Tristate.isTrue),
     );
-    expect(tester.widget<Material>(find.ancestor(
-      of: find.text(S.reactionCount('Amen', 1)),
-      matching: find.byType(Material),
-    ).first).color, Palette.ink);
+    expect(
+      tester
+          .widget<Material>(
+            find
+                .ancestor(
+                  of: find.text(S.reactionCount('Amen', 1)),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color,
+      Palette.ink,
+    );
 
     await tester.tap(mine);
     await tester.pump();
@@ -275,7 +280,45 @@ void main() {
     expect(auth.signIns, isEmpty);
   });
 
-  testWidgets('a join-tile pill signs in with its own provider', (tester) async {
+  testWidgets('joining from a reaction leaves the reaction for a second tap', (
+    tester,
+  ) async {
+    api.feedPosts = [post('p1')];
+
+    await controller.start();
+    await show(tester);
+
+    await tester.tap(find.text(S.reactionCount('Amen', 0)));
+    await tester.pumpAndSettle();
+    // The provider sheet sits over the join tile.
+    expect(find.text(S.continueGoogle), findsNWidgets(2));
+
+    await tester.tap(find.text(S.continueGoogle).last);
+    await tester.pumpAndSettle();
+    expect(find.text(S.profileTitle), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Grace');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, S.join));
+    await tester.pumpAndSettle();
+
+    expect(controller.state, CommunityState.member);
+    // R29: the join is not replayed as the reaction the person meant to make.
+    expect(api.count('react'), 0);
+    expect(find.text(S.reactionCount('Amen', 0)), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.tap(find.text(S.reactionCount('Amen', 0)));
+    await tester.pump();
+    await tester.pump();
+
+    expect(api.callsOf('react').single.args['reaction'], Reaction.amen);
+    expect(find.text(S.reactionCount('Amen', 1)), findsOneWidget);
+  });
+
+  testWidgets('a join-tile pill signs in with its own provider', (
+    tester,
+  ) async {
     auth.providers = const [SignInProvider.apple, SignInProvider.google];
     api.profile = profile();
     api.feedPosts = [post('p1')];
@@ -320,10 +363,7 @@ void main() {
   ) async {
     api.profile = profile();
     auth.userId = 'me';
-    api.feedPosts = [
-      post('p1', author: 'me', name: 'Grace'),
-      post('p2'),
-    ];
+    api.feedPosts = [post('p1', author: 'me', name: 'Grace'), post('p2')];
 
     await controller.start();
     await show(tester);
@@ -393,13 +433,7 @@ void main() {
     api.profile = profile();
     auth.userId = 'me';
     api.feedPosts = [
-      post(
-        'p1',
-        author: 'me',
-        name: 'Grace',
-        mine: Reaction.amen,
-        amen: 1,
-      ),
+      post('p1', author: 'me', name: 'Grace', mine: Reaction.amen, amen: 1),
     ];
     await controller.start();
     await show(tester);
@@ -514,10 +548,7 @@ void main() {
     await show(tester);
     expect(api.count('feed'), 1);
 
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, 300),
-    );
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, 300));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
@@ -566,7 +597,9 @@ void main() {
     expect(find.text(S.days(7)), findsOneWidget);
   });
 
-  testWidgets('unknown values under a known kind are not shown', (tester) async {
+  testWidgets('unknown values under a known kind are not shown', (
+    tester,
+  ) async {
     api.feedPosts = [
       post('p1', name: 'New Painting', code: 'painting:new-id'),
       post('p2', name: 'New Set', code: 'set:new-id'),
@@ -578,12 +611,7 @@ void main() {
     await controller.start();
     await show(tester);
 
-    for (final name in [
-      'New Painting',
-      'New Set',
-      'New Days',
-      'New Hours',
-    ]) {
+    for (final name in ['New Painting', 'New Set', 'New Days', 'New Hours']) {
       expect(find.text(name), findsNothing);
     }
     expect(find.byType(MilestoneCard), findsOneWidget);
@@ -652,9 +680,7 @@ void main() {
       expect(
         texts,
         isNot(
-          matches(
-            RegExp(r'\d|minutes|goal|piece|share', caseSensitive: false),
-          ),
+          matches(RegExp(r'\d|minutes|goal|piece|share', caseSensitive: false)),
         ),
       );
       expect(find.byType(OutlinedButton), findsNothing);
@@ -662,7 +688,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('community feed fits 320 dp and ${scale}x text', (tester) async {
+    testWidgets('community feed fits 320 dp and ${scale}x text', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(320, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);

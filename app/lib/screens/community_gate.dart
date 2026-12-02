@@ -58,8 +58,11 @@ Future<void> shareMilestone(
     _report(context, S.cantReach);
     return;
   }
+  // A tap that joins Community posts nothing: the person taps again (R29).
+  final member = controller.state == CommunityState.member;
   if (!await ensureMember(context, controller)) return;
   if (!context.mounted) return;
+  if (!member) return;
   try {
     await controller.share(code);
   } on CommunityException catch (error) {

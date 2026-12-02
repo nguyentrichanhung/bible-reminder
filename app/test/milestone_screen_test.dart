@@ -176,7 +176,7 @@ void main() {
     expect(find.text(S.shared), findsNothing);
   });
 
-  testWidgets('share while signed out goes through sign-in and profile first', (
+  testWidgets('joining from Share leaves the share for a second tap', (
     tester,
   ) async {
     final controller = newController();
@@ -201,6 +201,15 @@ void main() {
 
     expect(auth.signIns, [SignInProvider.google]);
     expect(find.text(S.profileTitle), findsNothing);
+    // R29: a join is not replayed as the post the person meant to make.
+    expect(api.count('createPost'), 0);
+    expect(find.text(S.share), findsOneWidget);
+    expect(find.text(S.shared), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.tap(find.text(S.share));
+    await tester.pumpAndSettle();
+
     expect(api.callsOf('createPost').single.args['code'], 'painting:seed');
     expect(find.text(S.shared), findsOneWidget);
   });
