@@ -412,8 +412,16 @@ class CommunityController extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> deletePost(String postId) =>
-      _remove((post) => post.id == postId, () => _api!.deletePost(postId));
+  Future<void> deletePost(String postId) async {
+    final index = _posts.indexWhere((post) => post.id == postId);
+    final code = index < 0 ? null : _posts[index].code;
+    final account = _account;
+    await _remove((post) => post.id == postId, () => _api!.deletePost(postId));
+    // The server frees the code, so the milestone can be shared again (R31).
+    if (code == null || account != _account || _disposed) return;
+    _postedCodes.remove(code);
+    _notify();
+  }
 
   Future<void> share(String code) async {
     final api = _api;

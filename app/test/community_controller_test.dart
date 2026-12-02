@@ -750,6 +750,22 @@ void main() {
     expect(api.count('feed'), 1);
   });
 
+  test('deleting my own post frees its code to share again', () async {
+    api.feedPosts = [post('p1', author: 'me')];
+    auth.userId = 'me';
+    api.profile = reader();
+    api.postCodes = {'set:peace'};
+    final controller = await started();
+    expect(controller.postedCodes, {'set:peace'});
+
+    await controller.deletePost('p1');
+
+    expect(controller.posts, isEmpty);
+    expect(controller.postedCodes, isEmpty);
+    await controller.share('set:peace');
+    expect(api.callsOf('createPost').single.args, {'code': 'set:peace'});
+  });
+
   test(
     'a failed hide does not bring back a post another hide removed',
     () async {
