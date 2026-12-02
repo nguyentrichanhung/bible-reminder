@@ -150,14 +150,20 @@ class CommunityController extends ChangeNotifier {
   Future<void> start() => _startFuture ??= _start();
 
   /// Starts Community, or tries again after a start that ended unavailable, so
-  /// an explicit Share tap recovers without opening the tab (R30). Callers
-  /// that overlap share the attempt.
+  /// an explicit Share tap recovers without opening the tab (R30). The retry is
+  /// claimed in this tick, so overlapping callers share one attempt (R30a).
   Future<void> retryStart() {
-    if (_state == CommunityState.unavailable) _startFuture = null;
-    return start();
+    if (_state != CommunityState.unavailable) return start();
+    return _startFuture = _start();
   }
 
   Future<void> _start() async {
+    // Claim this attempt before the first await, so a second caller joins it
+    // instead of starting another (R19, R30a).
+    if (_state != CommunityState.unconfigured) {
+      _state = CommunityState.loading;
+    }
+    _notify();
     if (!await _ensureOpen()) {
       if (_state != CommunityState.unconfigured) {
         _state = CommunityState.unavailable;
@@ -172,8 +178,6 @@ class CommunityController extends ChangeNotifier {
     // A stream error is a failed refresh, not a sign-out: the session stands
     // and a real sign-out arrives as a null event (R25).
     _session ??= _auth!.userIdChanges.listen(_onUserId, onError: (Object _) {});
-    _state = CommunityState.loading;
-    _notify();
     final feed = ++_feed;
     final account = _account;
     final FeedPage page;

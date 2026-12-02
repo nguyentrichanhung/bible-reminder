@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bible_reminder/community/community_api.dart';
 import 'package:bible_reminder/community/community_auth.dart';
 import 'package:bible_reminder/community/community_controller.dart';
+import 'package:bible_reminder/community/session_flag.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_community.dart';
@@ -403,6 +404,34 @@ void main() {
     expect(controller.profile?.name, 'Grace');
     expect(auth.signOuts, 0);
   });
+
+  test(
+    'two retries after a start that could not open share one attempt',
+    () async {
+      var opens = 0;
+      final controller = CommunityController.lazy(() async {
+        opens++;
+        if (opens == 1) throw StateError('offline');
+        return (api, auth);
+      }, session: SessionFlag(value: false));
+      addTearDown(controller.dispose);
+
+      await controller.start();
+      expect(controller.state, CommunityState.unavailable);
+
+      final hold = api.holdNext('feed');
+      final first = controller.retryStart();
+      final second = controller.retryStart();
+      expect(identical(first, second), isTrue);
+      hold.complete();
+      await Future.wait([first, second]);
+
+      // One SDK open and one page: the second tap joins the retry (R30a).
+      expect(opens, 2);
+      expect(api.count('feed'), 1);
+      expect(controller.state, CommunityState.signedOut);
+    },
+  );
 
   test('a guest start that hears null is not a lost session', () async {
     api.feedPosts = [post('p1')];
