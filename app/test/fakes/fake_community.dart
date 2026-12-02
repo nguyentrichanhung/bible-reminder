@@ -36,6 +36,7 @@ class FakeCommunityApi implements CommunityApi {
   final errors = <String, Object>{};
 
   final _holds = <String, List<Completer<void>>>{};
+  final _nextErrors = <String, List<Object>>{};
 
   final calls = <ApiCall>[];
 
@@ -44,6 +45,11 @@ class FakeCommunityApi implements CommunityApi {
     final hold = Completer<void>();
     (_holds[method] ??= []).add(hold);
     return hold;
+  }
+
+  /// Makes only the next call to [method] throw [error].
+  void failNext(String method, Object error) {
+    (_nextErrors[method] ??= []).add(error);
   }
 
   int count(String method) => calls.where((c) => c.method == method).length;
@@ -58,7 +64,10 @@ class FakeCommunityApi implements CommunityApi {
     calls.add(ApiCall(method, args));
     final queue = _holds[method];
     if (queue != null && queue.isNotEmpty) await queue.removeAt(0).future;
-    final error = errors[method] ?? failures[method];
+    final next = _nextErrors[method];
+    final error = (next != null && next.isNotEmpty)
+        ? next.removeAt(0)
+        : errors[method] ?? failures[method];
     if (error != null) throw error;
   }
 

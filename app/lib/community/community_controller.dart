@@ -57,6 +57,7 @@ class CommunityController extends ChangeNotifier {
   final _sharing = <String>{};
   bool _savingProfile = false;
   bool _deletingAccount = false;
+  bool _signingIn = false;
   bool _disposed = false;
 
   /// Bumped whenever the session changes, so a load or a session-loss report
@@ -91,16 +92,17 @@ class CommunityController extends ChangeNotifier {
     } on CommunityException catch (error) {
       if (error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
-        return;
+      } else if (!_gone(feed: feed)) {
+        _state = CommunityState.unavailable;
       }
-      if (_gone(feed: feed)) return;
-      _state = CommunityState.unavailable;
+      // A failed page never leaves the tab on the spinner.
+      if (_state == CommunityState.loading) _state = CommunityState.unavailable;
       _notify();
       return;
     }
     if (_gone(feed: feed)) return;
     _keep(page);
-    await _loadAccountOf(account);
+    await _loadAccountOf(_account);
     _notify();
   }
 
@@ -115,16 +117,17 @@ class CommunityController extends ChangeNotifier {
     } on CommunityException catch (error) {
       if (error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
-        return;
+      } else if (!_gone(feed: feed)) {
+        _state = CommunityState.unavailable;
       }
-      if (_gone(feed: feed)) return;
-      _state = CommunityState.unavailable;
+      // A failed page never leaves the tab on the spinner.
+      if (_state == CommunityState.loading) _state = CommunityState.unavailable;
       _notify();
       return;
     }
     if (_gone(feed: feed)) return;
     _keep(page);
-    await _loadAccountOf(account);
+    await _loadAccountOf(_account);
     _notify();
   }
 
@@ -160,10 +163,20 @@ class CommunityController extends ChangeNotifier {
       try {
         await pending;
       } catch (_) {
-        // The sign-out belongs to the session being replaced.
+        // The sign-out belongs to the session being replaced (R12a: a failed
+        // sign-out is only retried by the next loss trigger).
       }
     }
     if (_disposed) return false;
+    _signingIn = true;
+    try {
+      return await _signIn(provider);
+    } finally {
+      _signingIn = false;
+    }
+  }
+
+  Future<bool> _signIn(SignInProvider provider) async {
     final attempt = _account;
     final bool signedIn;
     try {
@@ -189,6 +202,12 @@ class CommunityController extends ChangeNotifier {
       }
       if (_gone(account: account)) return false;
       rethrow;
+    }
+    // A load that another session replaced proves nothing about this sign-in.
+    if (_gone(account: account)) return false;
+    if (_state != CommunityState.member &&
+        _state != CommunityState.needsProfile) {
+      return false;
     }
     _notify();
     return true;
@@ -387,6 +406,7 @@ class CommunityController extends ChangeNotifier {
       return;
     }
     final profile = await _api!.myProfile();
+    if (_gone(account: account)) return;
     final codes = profile == null ? const <String>{} : await _api.myPostCodes();
     if (_gone(account: account)) return;
     _profile = profile;
@@ -468,6 +488,8 @@ class CommunityController extends ChangeNotifier {
       return;
     }
     if (id == _sessionUserId) return;
+    // The sign-in's own load publishes the new session.
+    if (_signingIn) return;
     _sessionUserId = id;
     _account++;
     final account = _account;

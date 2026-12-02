@@ -795,6 +795,86 @@ void main() {
     expect(controller.postedCodes, isEmpty);
   });
 
+  test('a signIn whose account load is superseded returns false', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    expect(controller.state, CommunityState.signedOut);
+    api.profile = reader();
+    final hold = api.holdNext('myProfile');
+
+    final signingIn = controller.signIn(SignInProvider.google);
+    await pumpEventQueue();
+    expect(api.count('myProfile'), 1);
+
+    // The session is lost while the profile for it is still loading.
+    auth.signedInAs(null);
+    await pumpEventQueue();
+    hold.complete();
+
+    expect(await signingIn, isFalse);
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+  });
+
+  test('a signedOut from the new account load runs the loss path', () async {
+    api.feedPosts = [post('p1')];
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+    final feedHold = api.holdNext('feed');
+
+    final loading = controller.start();
+    await pumpEventQueue();
+
+    // Another account becomes current while the first page is in flight.
+    api.profile = reader();
+    auth.signedInAs('b');
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.member);
+
+    api.failNext(
+      'myProfile',
+      const CommunityException(CommunityFailure.signedOut),
+    );
+    feedHold.complete();
+    await loading;
+
+    expect(controller.state, CommunityState.signedOut);
+    expect(controller.profile, isNull);
+    expect(auth.signOuts, 1);
+  });
+
+  test(
+    'a stale signedOut feed error leaves unavailable, not loading',
+    () async {
+      api.feedPosts = [post('p1')];
+      final controller = CommunityController(api: api, auth: auth);
+      addTearDown(controller.dispose);
+      final feedHold = api.holdNext('feed');
+      final profileHold = api.holdNext('myProfile');
+
+      final loading = controller.start();
+      await pumpEventQueue();
+
+      // An account change starts its own load, which is still in flight.
+      api.profile = reader();
+      auth.signedInAs('b');
+      await pumpEventQueue();
+      expect(controller.state, CommunityState.loading);
+
+      api.failNext(
+        'feed',
+        const CommunityException(CommunityFailure.signedOut),
+      );
+      feedHold.complete();
+      await loading;
+
+      expect(controller.state, CommunityState.unavailable);
+
+      profileHold.complete();
+      await pumpEventQueue();
+    },
+  );
+
   test('unconfigured controller ignores every action', () async {
     final controller = CommunityController.unconfigured();
     addTearDown(controller.dispose);
