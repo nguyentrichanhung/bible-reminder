@@ -60,6 +60,20 @@ void main() {
     expect(api.count('myProfile'), 0);
   });
 
+  test('start loads once and refresh reloads', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+
+    await controller.start();
+
+    expect(api.count('feed'), 1);
+    expect(controller.posts.map((p) => p.id), ['p1']);
+
+    await controller.refresh();
+
+    expect(api.count('feed'), 2);
+  });
+
   test('unavailable server shows unavailable and refresh recovers', () async {
     api.failures['feed'] = const CommunityException(
       CommunityFailure.unavailable,

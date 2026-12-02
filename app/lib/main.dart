@@ -91,12 +91,11 @@ Future<void> startApp(
     community: community,
   );
   runApp(app);
-  startCommunity(app.community);
 }
 
-/// Starts Community behind the first frame: a failure must never stop the app
-/// from launching, so it is only logged. A first-page failure already becomes
-/// the unavailable state.
+/// Starts Community the first time its tab opens. A failure must never stop
+/// the app from working, so it is only logged. A first-page failure already
+/// becomes the unavailable state.
 void startCommunity(CommunityController community) {
   unawaited(
     community.start().catchError((Object error) {
@@ -205,7 +204,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           reportingOffset: controller.reportingOffset,
         ),
         2 => AlbumScreen(controller: controller),
-        _ => const CommunityScreen(),
+        _ => CommunityScreen(controller: widget.community),
       },
       // Four labels do not fit 320dp at 2.0 text, so the bar keeps its own
       // scale; the screen behind it still follows the system setting.
@@ -213,7 +212,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         maxScaleFactor: 1.0,
         child: NavigationBar(
           selectedIndex: _tab,
-          onDestinationSelected: (index) => setState(() => _tab = index),
+          onDestinationSelected: (index) {
+            // Community is the one tab that talks to the server, so it starts
+            // when the tab first opens (R16).
+            if (index == 3) startCommunity(widget.community);
+            setState(() => _tab = index);
+          },
           destinations: [
             for (final (index, label) in S.tabs.indexed)
               NavigationDestination(

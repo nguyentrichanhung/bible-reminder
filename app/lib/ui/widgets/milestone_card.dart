@@ -24,10 +24,13 @@ const _paintingRadius = BorderRadius.all(Radius.circular(4));
 
 /// The share-card template for one achieved milestone.
 class MilestoneCard extends StatelessWidget {
-  const MilestoneCard({super.key, required this.code, required this.album});
+  const MilestoneCard({super.key, required this.code, this.album});
 
   final String code;
-  final Album album;
+
+  /// The viewer's album. A post from someone else has no album here, so it
+  /// shows every piece complete.
+  final Album? album;
 
   String get _value => code.substring(code.indexOf(':') + 1);
 
@@ -87,9 +90,13 @@ class MilestoneCard extends StatelessWidget {
   Widget _state(AlbumPicture picture) => AspectRatio(
     aspectRatio: 1,
     child: PaintingView(
-      state: album.pictures.firstWhere(
-        (state) => state.picture.id == picture.id,
-      ),
+      state:
+          album?.pictures.firstWhere(
+            (state) => state.picture.id == picture.id,
+          ) ??
+          PictureState(picture, {
+            for (var i = 0; i < picture.thresholds.length; i++) i,
+          }, null),
       radius: _paintingRadius,
     ),
   );

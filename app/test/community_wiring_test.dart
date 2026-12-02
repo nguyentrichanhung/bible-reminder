@@ -4,8 +4,10 @@ import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/community/community_controller.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
+import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
+import 'package:bible_reminder/ui/strings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -84,6 +86,29 @@ void main() {
 
     final widget = tester.widget<MyApp>(find.byType(MyApp));
     expect(widget.community.state, CommunityState.unconfigured);
+  });
+
+  testWidgets('the feed is not read until the Community tab opens', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await store.saveGoal(Goal.parse('15')!);
+      await store.writeSetting(Setting.onboardingDone, '1');
+    });
+    final communityController = community();
+    await pumpApp(
+      tester,
+      MyApp(controller: app(), community: communityController),
+    );
+
+    expect(api.count('feed'), 0);
+    expect(communityController.state, CommunityState.loading);
+
+    await tester.tap(find.text(S.tabs[3]));
+    await tester.pumpAndSettle();
+
+    expect(api.count('feed'), 1);
+    expect(communityController.state, CommunityState.signedOut);
   });
 
   test('the guarded start logs a throwing start and keeps launching', () async {

@@ -47,6 +47,8 @@ class CommunityController extends ChangeNotifier {
   bool _loadingMore = false;
   bool get loadingMore => _loadingMore;
 
+  bool _started = false;
+
   final _postedCodes = <String>{};
   Set<String> get postedCodes => Set.unmodifiable(_postedCodes);
 
@@ -78,9 +80,12 @@ class CommunityController extends ChangeNotifier {
   /// it and a later loss starts a fresh attempt (R12).
   Future<void>? _pendingSignOut;
 
+  /// Loads the first page. Only the first call does anything: the tab starts
+  /// Community the first time it opens, and [refresh] reloads it after that.
   Future<void> start() async {
     final api = _api;
-    if (api == null) return;
+    if (api == null || _started) return;
+    _started = true;
     _session ??= _auth!.userIdChanges.listen(_onUserId);
     _state = CommunityState.loading;
     _notify();
