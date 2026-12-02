@@ -40,7 +40,7 @@ $$;
 
 create function public.trim_profile_name(p_name text) returns text
 language sql immutable as $$
-  select regexp_replace(p_name, '^[[:space:]\u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+|[[:space:]\u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+$', '', 'g')
+  select regexp_replace(p_name, '^[[:space:]\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[[:space:]\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$', '', 'g')
 $$;
 
 create function public.set_profile(p_name text, p_avatar int)

@@ -48,17 +48,35 @@ for file in supabase/tests/*_test.sql; do
 done
 
 # set_profile must lock the row before reading name_locked/name_changed_at: a second
-# session that starts while the lock is held has to see the committed values.
+# session that reaches the function while the lock is held has to see the committed values.
 lock_user=a11ce000-0000-4000-8000-000000000001
 lock_marker=/tmp/br-sql-lock-held
 docker exec "$container" rm -f "$lock_marker"
 
-docker exec -i "$container" psql -U postgres -d postgres -q >/dev/null 2>&1 <<SQL &
+docker exec -i "$container" psql -U postgres -d postgres -q >/dev/null <<SQL &
 begin;
 update profiles set name_locked = true, name_changed_at = now() - interval '31 days'
 where id = '$lock_user';
 \! touch $lock_marker
-select pg_sleep(5);
+-- Commit only once the other session is actually blocked by this backend, 10 s at most.
+-- pg_stat_activity cannot be used here: it hides backends that connect after this
+-- transaction started, and pg_locks/pg_blocking_pids have no such filter.
+do \$\$
+declare i int;
+begin
+  for i in 1..100 loop
+    if exists (
+      select 1 from pg_locks w
+      where not w.granted
+        and w.pid <> pg_backend_pid()
+        and pg_blocking_pids(w.pid) @> array[pg_backend_pid()]
+    ) then
+      return;
+    end if;
+    perform pg_sleep(0.1);
+  end loop;
+  raise exception 'session 2 never waited on the row lock';
+end \$\$;
 commit;
 SQL
 locker=$!
@@ -80,7 +98,10 @@ select set_profile('Concurrent Rename', 1);
 commit;
 SQL
 ) || true
-wait "$locker"
+if ! wait "$locker"; then
+  echo "the lock holder failed; the other session never waited on the lock" >&2
+  exit 1
+fi
 
 if ! grep -q 'name_locked' <<<"$blocked"; then
   echo "set_profile did not wait for the row lock: $blocked" >&2

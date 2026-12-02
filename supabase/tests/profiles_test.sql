@@ -82,6 +82,21 @@ begin
   update profiles set name_changed_at = now() - interval '31 days'
   where id = 'a11ce000-0000-4000-8000-000000000001';
   perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
+  select * into v_row from set_profile(chr(8203) || 'Grace', 3);
+  if v_row.name is distinct from chr(8203) || 'Grace' or char_length(v_row.name) <> 6 then
+    raise exception 'zero-width space returned "%" with % code points', v_row.name, char_length(v_row.name);
+  end if;
+  perform tests.as_owner();
+  raise notice 'PASS a zero-width space inside a name is kept';
+end $$;
+
+do $$
+declare
+  v_row record;
+begin
+  update profiles set name_changed_at = now() - interval '31 days'
+  where id = 'a11ce000-0000-4000-8000-000000000001';
+  perform tests.as_user('a11ce000-0000-4000-8000-000000000001');
   perform tests.expect_error($q$select set_profile('G', 0)$q$, 'name_length');
   perform tests.expect_error($q$select set_profile('   ', 0)$q$, 'name_length');
   perform tests.expect_error(format('select set_profile(%L, 0)', repeat('a', 25)), 'name_length');
