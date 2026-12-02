@@ -386,6 +386,44 @@ void main() {
     expect(find.text('open admin posts'), findsOneWidget);
   });
 
+  testWidgets('a delete queued behind a revoking page is never sent', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    final pageHold = await deleteConfirmOverHeldPage(
+      tester,
+      CommunityFailure.notAllowed,
+    );
+    await tester.tap(find.widgetWithText(TextButton, S.delete));
+    await pumpFor(tester);
+
+    pageHold.complete();
+    await pumpFor(tester);
+
+    expect(find.byType(AdminPostsScreen), findsNothing);
+    expect(api.count('adminDeletePost'), 0);
+  });
+
+  testWidgets('a delete queued before leaving the screen is never sent', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    final pageHold = await deleteConfirmOverHeldPage(
+      tester,
+      CommunityFailure.unavailable,
+    );
+    await tester.tap(find.widgetWithText(TextButton, S.delete));
+    await pumpFor(tester);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await pumpFor(tester);
+    expect(find.byType(AdminPostsScreen), findsNothing);
+
+    pageHold.complete();
+    await pumpFor(tester);
+
+    expect(api.count('adminDeletePost'), 0);
+  });
+
   testWidgets('a lost session closes the confirm and the screen', (
     tester,
   ) async {

@@ -243,7 +243,11 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     if (!_busy.add(id)) return;
     setState(() {});
     try {
-      await _serial(action);
+      // A queued action is dropped once the admin has left or been revoked.
+      await _serial(() async {
+        if (!mounted || _leaving) return;
+        await action();
+      });
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (!_left(error)) _report(S.cantReach);
