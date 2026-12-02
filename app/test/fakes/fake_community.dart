@@ -29,6 +29,9 @@ class FakeCommunityApi implements CommunityApi {
   List<HiddenPerson> hidden = [];
   List<AdminPost> adminFeed = [];
 
+  /// The name [adminResetName] gives the member.
+  String resetName = 'Reader 4821';
+
   /// Thrown by the named method instead of its result.
   final failures = <String, CommunityException>{};
 
@@ -173,12 +176,15 @@ class FakeCommunityApi implements CommunityApi {
     int offset = 0,
     int limit = 50,
   }) async {
+    // The list as it stood when the call was made: a server answers the page
+    // it already had even if a later call changes the rows meanwhile.
+    final page = adminFeed.skip(offset).take(limit).toList();
     await _begin('adminPosts', {
       'sort': sort,
       'offset': offset,
       'limit': limit,
     });
-    return adminFeed.skip(offset).take(limit).toList();
+    return page;
   }
 
   @override
@@ -198,7 +204,16 @@ class FakeCommunityApi implements CommunityApi {
   @override
   Future<String> adminResetName(String userId, {required bool lock}) async {
     await _begin('adminResetName', {'userId': userId, 'lock': lock});
-    return 'Reader 4821';
+    adminFeed = [
+      for (final post in adminFeed)
+        post.authorId == userId
+            ? post.copyWith(
+                authorName: resetName,
+                authorNameLocked: post.authorNameLocked || lock,
+              )
+            : post,
+    ];
+    return resetName;
   }
 }
 

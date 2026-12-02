@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bible_reminder/community/community_api.dart';
 import 'package:bible_reminder/community/community_controller.dart';
 import 'package:bible_reminder/screens/admin_posts_screen.dart';
@@ -68,6 +70,58 @@ void main() {
   Future<void> openMenu(WidgetTester tester, {int row = 0}) async {
     await tester.tap(find.byIcon(Icons.more_horiz).at(row));
     await tester.pumpAndSettle();
+  }
+
+  /// Pumps a few frames without settling: the page spinner never stops while a
+  /// request is held, so `pumpAndSettle` would wait for good.
+  Future<void> pumpFor(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  /// Back to the first row, which a held request can push far above.
+  Future<void> scrollToTop(WidgetTester tester) async {
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, 30000),
+    );
+    await pumpFor(tester);
+  }
+
+  /// Loads 60 rows, holds the second page and opens the Delete confirmation on
+  /// the first row while that page is still on its way. The page then fails
+  /// with [failure] when the returned completer is completed.
+  Future<Completer<void>> deleteConfirmOverHeldPage(
+    WidgetTester tester,
+    CommunityFailure failure,
+  ) async {
+    tester.view.physicalSize = const Size(480, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    api.adminFeed = [
+      for (var i = 0; i < 60; i++) adminPost('p$i', name: 'Reader $i'),
+    ];
+    await show(tester);
+
+    final pageHold = api.holdNext('adminPosts');
+    api.failures['adminPosts'] = CommunityException(failure);
+    for (var i = 0; i < 20 && api.count('adminPosts') < 2; i++) {
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -1500),
+      );
+      await tester.pump();
+    }
+    expect(api.count('adminPosts'), 2);
+
+    await scrollToTop(tester);
+    await tester.tap(find.byIcon(Icons.more_horiz).first);
+    await pumpFor(tester);
+    await tester.tap(find.text(S.delete));
+    await pumpFor(tester);
+    expect(find.text(S.deletePostConfirm), findsOneWidget);
+    return pageHold;
   }
 
   testWidgets('lists posts with hidden counts and state', (tester) async {
@@ -315,6 +369,179 @@ void main() {
     expect(find.textContaining('Reader 59'), findsOneWidget);
   });
 
+  testWidgets('a revoked admin closes the confirm and the screen', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    final pageHold = await deleteConfirmOverHeldPage(
+      tester,
+      CommunityFailure.notAllowed,
+    );
+
+    pageHold.complete();
+    await pumpFor(tester);
+
+    expect(find.text(S.deletePostConfirm), findsNothing);
+    expect(find.byType(AdminPostsScreen), findsNothing);
+    expect(find.text('open admin posts'), findsOneWidget);
+  });
+
+  testWidgets('a lost session closes the confirm and the screen', (
+    tester,
+  ) async {
+    auth.userId = 'me';
+    final pageHold = await deleteConfirmOverHeldPage(
+      tester,
+      CommunityFailure.signedOut,
+    );
+
+    pageHold.complete();
+    await pumpFor(tester);
+
+    expect(find.text(S.deletePostConfirm), findsNothing);
+    expect(find.byType(AdminPostsScreen), findsNothing);
+    expect(auth.signOuts, 1);
+  });
+
+  testWidgets('a failed first page says Cant reach and keeps the line', (
+    tester,
+  ) async {
+    api.failures['adminPosts'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    await show(tester);
+
+    // The SnackBar and the line on the page.
+    expect(find.text(S.cantReach), findsNWidgets(2));
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(S.cantReach), findsOneWidget);
+  });
+
+  testWidgets('a delete queued before a page moves the page back one', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(480, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    api.adminFeed = [
+      for (var i = 0; i < 60; i++) adminPost('p$i', name: 'Reader $i'),
+    ];
+    await show(tester);
+
+    final deleteHold = api.holdNext('adminDeletePost');
+    await openMenu(tester);
+    await tester.tap(find.text(S.delete));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, S.delete));
+    await pumpFor(tester);
+    expect(api.count('adminDeletePost'), 1);
+
+    // The page waits for the delete instead of reading the old offset.
+    for (var i = 0; i < 20 && api.count('adminPosts') == 1; i++) {
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -1500),
+      );
+      await tester.pump();
+    }
+    expect(api.count('adminPosts'), 1);
+
+    final pageHold = api.holdNext('adminPosts');
+    deleteHold.complete();
+    await pumpFor(tester);
+    expect(api.count('adminPosts'), 2);
+    expect(find.textContaining('Reader 0'), findsNothing);
+
+    pageHold.complete();
+    await pumpFor(tester);
+
+    expect(api.callsOf('adminPosts').last.args['offset'], 49);
+    expect(find.textContaining('Reader 50'), findsOneWidget);
+    expect(find.textContaining('Reader 59'), findsOneWidget);
+  });
+
+  testWidgets('a reset after a page in flight renames its rows too', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(480, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    api.adminFeed = [
+      adminPost('p0', name: 'Grace'),
+      for (var i = 1; i < 60; i++)
+        i == 55
+            ? adminPost('p$i', name: 'Grace')
+            : adminPost('p$i', author: 'a$i', name: 'Reader $i'),
+    ];
+    await show(tester);
+
+    final pageHold = api.holdNext('adminPosts');
+    for (var i = 0; i < 20 && api.count('adminPosts') < 2; i++) {
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -1500),
+      );
+      await tester.pump();
+    }
+    expect(api.count('adminPosts'), 2);
+
+    // Reset the author while their later page is still in flight.
+    await scrollToTop(tester);
+    await tester.tap(find.byIcon(Icons.more_horiz).first);
+    await pumpFor(tester);
+    await tester.tap(find.text(S.resetName));
+    await pumpFor(tester);
+    expect(api.count('adminResetName'), 0);
+
+    pageHold.complete();
+    await pumpFor(tester);
+
+    expect(api.count('adminResetName'), 1);
+    expect(find.textContaining('Grace'), findsNothing);
+    expect(find.textContaining('Reader 4821'), findsNWidgets(2));
+  });
+
+  testWidgets('a delete that outlives a sort switch keeps the new offset', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(480, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    api.adminFeed = [
+      for (var i = 0; i < 60; i++) adminPost('p$i', name: 'Reader $i'),
+    ];
+    await show(tester);
+
+    final deleteHold = api.holdNext('adminDeletePost');
+    await openMenu(tester);
+    await tester.tap(find.text(S.delete));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, S.delete));
+    await pumpFor(tester);
+    expect(api.count('adminDeletePost'), 1);
+
+    await tester.tap(find.text(S.mostHidden));
+    await tester.pump();
+    deleteHold.complete();
+    await pumpFor(tester);
+
+    expect(api.callsOf('adminPosts').last.args['sort'], AdminSort.mostHidden);
+    expect(find.textContaining('Reader 0'), findsNothing);
+
+    // The new sort did not inherit the old delete's offset.
+    for (var i = 0; i < 20 && api.count('adminPosts') < 3; i++) {
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -1500),
+      );
+      await tester.pump();
+    }
+    expect(api.count('adminPosts'), 3);
+    expect(api.callsOf('adminPosts').last.args['offset'], 50);
+  });
+
   testWidgets('320 dp at 2.0x has no overflow', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
@@ -332,5 +559,26 @@ void main() {
     expect(find.text(S.allPosts), findsOneWidget);
     expect(find.text(S.mostHidden), findsOneWidget);
     expect(find.textContaining(S.hiddenBy(12)), findsOneWidget);
+
+    // The menu and both confirmations fit too.
+    await tester.ensureVisible(find.byIcon(Icons.more_horiz).first);
+    await tester.pumpAndSettle();
+    await openMenu(tester);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text(S.delete));
+    await tester.pumpAndSettle();
+    expect(find.text(S.deletePostConfirm), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.widgetWithText(TextButton, S.cancel));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byIcon(Icons.more_horiz).first);
+    await tester.pumpAndSettle();
+    await openMenu(tester);
+    await tester.tap(find.text(S.lockName));
+    await tester.pumpAndSettle();
+    expect(find.text(S.lockConfirm), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

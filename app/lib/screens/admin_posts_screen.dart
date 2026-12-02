@@ -57,6 +57,15 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
   /// stays shut while it runs.
   final _busy = <String>{};
 
+  /// The screen's server work, one piece at a time: a page never lands in a
+  /// list a moderation action changed, and an action never runs against a page
+  /// that is still on its way.
+  Future<void> _chain = Future.value();
+
+  /// Set once the screen is leaving, so a second failure cannot close the page
+  /// behind it.
+  bool _leaving = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,7 +78,15 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     super.dispose();
   }
 
-  Future<void> _reload() async {
+  Future<T> _serial<T>(Future<T> Function() work) {
+    final result = _chain.then((_) => work());
+    // A failed call still lets the queue move on; its own caller gets the
+    // error.
+    _chain = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<void> _reload() {
     final generation = ++_generation;
     setState(() {
       _rows = null;
@@ -79,57 +96,80 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
       _fetched = 0;
       _deleted = 0;
     });
-    final List<AdminPost> page;
-    try {
-      page = await widget.community.adminPosts(sort: _sort);
-    } on CommunityException catch (error) {
+    return _serial(() async {
       if (!mounted || generation != _generation) return;
-      if (_left(error)) return;
-      setState(() => _failed = true);
-      return;
-    } catch (_) {
+      final List<AdminPost> page;
+      try {
+        page = await widget.community.adminPosts(sort: _sort);
+      } on CommunityException catch (error) {
+        if (!mounted || generation != _generation) return;
+        if (_left(error)) return;
+        // The line stays on the page; the SnackBar says it too, the way every
+        // other failure does.
+        setState(() => _failed = true);
+        _report(S.cantReach);
+        return;
+      } catch (_) {
+        if (!mounted || generation != _generation) return;
+        setState(() => _failed = true);
+        _report(S.cantReach);
+        return;
+      }
       if (!mounted || generation != _generation) return;
-      setState(() => _failed = true);
-      return;
-    }
-    if (!mounted || generation != _generation) return;
-    setState(() {
-      _rows = page;
-      _fetched = page.length;
-      _hasMore = page.length == _pageSize;
+      setState(() {
+        _rows = page;
+        _fetched = page.length;
+        _hasMore = page.length == _pageSize;
+      });
+      _checkAfterFrame();
     });
-    _checkAfterFrame();
   }
 
-  Future<void> _loadMore() async {
-    if (_loadingMore || !_hasMore) return;
+  Future<void> _loadMore() {
+    if (_loadingMore || !_hasMore) return Future.value();
     final generation = _generation;
     setState(() => _loadingMore = true);
-    final List<AdminPost> page;
-    try {
-      page = await widget.community.adminPosts(
-        sort: _sort,
-        offset: _fetched - _deleted,
-      );
-    } on CommunityException catch (error) {
+    return _serial(() async {
       if (!mounted || generation != _generation) return;
-      if (!_left(error)) _report(S.cantReach);
-      setState(() => _loadingMore = false);
-      return;
-    } catch (_) {
+      final List<AdminPost> page;
+      try {
+        // The offset is read here, after any delete already queued, so a
+        // deleted row does not move the next page under it.
+        page = await widget.community.adminPosts(
+          sort: _sort,
+          offset: _fetched - _deleted,
+        );
+      } on CommunityException catch (error) {
+        if (!mounted || generation != _generation) return;
+        setState(() => _loadingMore = false);
+        if (!_left(error)) _report(S.cantReach);
+        return;
+      } catch (_) {
+        if (!mounted || generation != _generation) return;
+        setState(() => _loadingMore = false);
+        _report(S.cantReach);
+        return;
+      }
       if (!mounted || generation != _generation) return;
-      _report(S.cantReach);
-      setState(() => _loadingMore = false);
-      return;
-    }
-    if (!mounted || generation != _generation) return;
-    setState(() {
-      _rows = [...?_rows, ...page];
-      _fetched += page.length;
-      _hasMore = page.length == _pageSize;
-      _loadingMore = false;
+      setState(() {
+        _rows = _append(_rows ?? const <AdminPost>[], page);
+        _fetched += page.length;
+        _hasMore = page.length == _pageSize;
+        _loadingMore = false;
+      });
+      _checkAfterFrame();
     });
-    _checkAfterFrame();
+  }
+
+  /// Appends [page], dropping a row the list already holds: a page asked for
+  /// before a delete can repeat the row the delete then took out.
+  List<AdminPost> _append(List<AdminPost> rows, List<AdminPost> page) {
+    final loaded = {for (final row in rows) row.id};
+    return [
+      ...rows,
+      for (final row in page)
+        if (loaded.add(row.id)) row,
+    ];
   }
 
   void _sortBy(int index) {
@@ -159,12 +199,17 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     await _run(post.id, () async {
       await widget.community.adminDeletePost(post.id);
       if (!mounted) return;
-      _deleted++;
+      final rows = _rows ?? const <AdminPost>[];
+      final kept = [
+        for (final row in rows)
+          if (row.id != post.id) row,
+      ];
+      // The next offset only moves back when this list still held the row: a
+      // reload already replaced the list it came from.
+      if (kept.length == rows.length) return;
       setState(() {
-        _rows = [
-          for (final row in _rows ?? const <AdminPost>[])
-            if (row.id != post.id) row,
-        ];
+        _deleted++;
+        _rows = kept;
       });
     });
   }
@@ -192,13 +237,13 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
     });
   }
 
-  /// Runs one admin action while its row's menu waits, then reports a lost
-  /// session or a revoked admin by leaving the screen.
+  /// Runs one admin action after the pages already queued, so a page lands
+  /// first and the action reconciles against it. The row's menu waits.
   Future<void> _run(String id, Future<void> Function() action) async {
     if (!_busy.add(id)) return;
     setState(() {});
     try {
-      await action();
+      await _serial(action);
     } on CommunityException catch (error) {
       if (!mounted) return;
       if (!_left(error)) _report(S.cantReach);
@@ -208,7 +253,11 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
       _report(S.cantReach);
       return;
     } finally {
-      if (mounted) setState(() => _busy.remove(id));
+      if (mounted) {
+        setState(() => _busy.remove(id));
+        // A page the action made room for still fills the screen.
+        _checkAfterFrame();
+      }
     }
   }
 
@@ -240,13 +289,19 @@ class _AdminPostsScreenState extends State<AdminPostsScreen> {
 
   /// True when the failure ends this screen: a signed-out call has already
   /// cleared the account, and a revoked admin can no longer use the list. It
-  /// goes back once, only while this route is on top.
+  /// closes whatever sits above the screen (a confirmation, say) and then the
+  /// screen itself.
   bool _left(CommunityException error) {
     if (error.failure != CommunityFailure.signedOut &&
         error.failure != CommunityFailure.notAllowed) {
       return false;
     }
-    if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
+    if (_leaving) return true;
+    _leaving = true;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return true;
+    Navigator.of(context).popUntil((page) => page == route);
+    Navigator.of(context).pop();
     return true;
   }
 
