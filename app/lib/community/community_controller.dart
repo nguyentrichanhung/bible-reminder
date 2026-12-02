@@ -106,7 +106,8 @@ class CommunityController extends ChangeNotifier {
   final _sharing = <String>{};
 
   /// The unhide in flight for each person, so a second tap waits for the same
-  /// call instead of reporting a success that has not happened yet.
+  /// call instead of reporting a success that has not happened yet. Keyed by
+  /// account like every hold here, so only its own account joins or frees it.
   final _unhiding = <String, Future<void>>{};
 
   /// The admin call in flight for each post, and for each member's rename, so
@@ -114,8 +115,15 @@ class CommunityController extends ChangeNotifier {
   final _adminHidden = <String, Future<void>>{};
   final _adminDeleted = <String, Future<void>>{};
   final _adminReset = <String, Future<String>>{};
-  bool _savingProfile = false;
-  bool _deletingAccount = false;
+
+  /// The account generation whose profile save or account deletion is in
+  /// flight; another account's tap is not blocked by it.
+  int? _savingFor;
+  int? _deletingFor;
+
+  /// The feed generation whose first page is still loading. Paging waits for
+  /// it, so a page never takes the cursor of a feed being replaced.
+  int? _firstPageFor;
   bool _signingIn = false;
   bool _disposed = false;
 
@@ -126,6 +134,13 @@ class CommunityController extends ChangeNotifier {
   /// The identity token: it changes whenever the signed-in account does, so a
   /// screen can tell that the data it loaded belongs to someone else (R26a).
   int get generation => _account;
+
+  /// Who a change is made for, read in the tick the action starts, before any
+  /// await. The server refuses the change if the request reaches it under
+  /// another session's token (p_as). A guest has no account, so the server
+  /// answers not_signed_in.
+  String get _caller => _auth?.userId ?? _noAccount;
+  static const _noAccount = '00000000-0000-0000-0000-000000000000';
 
   /// The session the controller is already loading or showing. An auth event
   /// for it repeats what [signIn] or an earlier event started, so it must not
@@ -187,6 +202,7 @@ class CommunityController extends ChangeNotifier {
     try {
       page = await api.feed(limit: _pageSize);
     } catch (error) {
+      _firstPageDone(feed);
       if (error is CommunityException &&
           error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
@@ -195,10 +211,13 @@ class CommunityController extends ChangeNotifier {
       }
       // A failed page never leaves the tab on the spinner, and an unexpected
       // error is still handled here so the memoized start always completes.
-      if (_state == CommunityState.loading) _state = CommunityState.unavailable;
+      if (_state == CommunityState.loading && !_gone(feed: feed)) {
+        _state = CommunityState.unavailable;
+      }
       _notify();
       return;
     }
+    _firstPageDone(feed);
     if (_gone(feed: feed)) return;
     _keep(page);
     await _loadAccountOf(_account);
@@ -251,16 +270,20 @@ class CommunityController extends ChangeNotifier {
     try {
       page = await api.feed(limit: _pageSize);
     } on CommunityException catch (error) {
+      _firstPageDone(feed);
       if (error.failure == CommunityFailure.signedOut) {
         await _lostSession(account, error);
       } else if (!_gone(feed: feed)) {
         _state = CommunityState.unavailable;
       }
       // A failed page never leaves the tab on the spinner.
-      if (_state == CommunityState.loading) _state = CommunityState.unavailable;
+      if (_state == CommunityState.loading && !_gone(feed: feed)) {
+        _state = CommunityState.unavailable;
+      }
       _notify();
       return;
     }
+    _firstPageDone(feed);
     if (_gone(feed: feed)) return;
     _keep(page);
     await _loadAccountOf(_account);
@@ -297,6 +320,8 @@ class CommunityController extends ChangeNotifier {
     final api = _api;
     final cursor = _cursor;
     if (api == null || cursor == null || !_hasMore || _loadingMore) return;
+    // A first page on its way replaces this cursor; paging waits for it.
+    if (_firstPageFor == _feed) return;
     // An unavailable feed shows one line; paging resumes after a refresh.
     if (_state == CommunityState.unavailable) return;
     _loadingMore = true;
@@ -372,9 +397,11 @@ class CommunityController extends ChangeNotifier {
     if (!signedIn || _disposed) return null;
     _markSignedIn();
     _sessionUserId = _auth!.userId;
-    // Another person signs in from nothing, before the account load (R26a).
+    // Another person signs in from nothing, before the account load, and is
+    // not a member until their own profile is in (R26a).
     if (_auth!.userId != before) {
       _beginIdentity();
+      _state = CommunityState.loading;
       _notify();
     }
     final userId = _auth!.userId;
@@ -402,31 +429,41 @@ class CommunityController extends ChangeNotifier {
     return userId;
   }
 
-  Future<void> saveProfile({required String name, required int avatar}) async {
+  /// Saves the name and picture. True only when the saved profile is now this
+  /// account's: a save the account moved on from, or a second tap while one is
+  /// in flight, reports false.
+  Future<bool> saveProfile({required String name, required int avatar}) async {
     final api = _api;
-    if (api == null || _savingProfile) return;
-    _savingProfile = true;
+    if (api == null) return false;
     final account = _account;
+    if (_savingFor == account) return false;
+    _savingFor = account;
     final user = _auth!.userId;
+    final caller = _caller;
     try {
-      final profile = await api.setProfile(name: name, avatar: avatar);
-      if (_gone(account: account, user: user)) return;
+      final profile = await api.setProfile(caller, name: name, avatar: avatar);
+      if (_gone(account: account, user: user)) return false;
       _profile = profile;
       _state = CommunityState.member;
       _notify();
+      return true;
     } on CommunityException catch (error) {
-      if (_disposed) return;
+      if (_disposed) return false;
       await _lostSession(account, error, user: user);
+      if (_gone(account: account, user: user)) return false;
       rethrow;
     } finally {
-      _savingProfile = false;
+      if (_savingFor == account) _savingFor = null;
     }
   }
 
   Future<void> react(String postId, Reaction kind) async {
     final api = _api;
-    final key = '$_account/$postId';
+    final account = _account;
+    final key = '$account/$postId';
     if (api == null || !_reacting.add(key)) return;
+    final user = _auth!.userId;
+    final caller = _caller;
     try {
       final index = _posts.indexWhere((post) => post.id == postId);
       if (index < 0) return;
@@ -437,10 +474,8 @@ class CommunityController extends ChangeNotifier {
         mine: () => next,
       );
       _notify();
-      final account = _account;
-      final user = _auth!.userId;
       try {
-        await api.react(postId, next);
+        await api.react(caller, postId, next);
       } on CommunityException catch (error) {
         if (_disposed) return;
         // Only the account that started the reaction puts its post back (R27).
@@ -456,12 +491,14 @@ class CommunityController extends ChangeNotifier {
     }
   }
 
-  Future<void> hidePost(String postId) =>
-      _remove((post) => post.id == postId, () => _api!.hidePost(postId));
+  Future<void> hidePost(String postId) => _remove(
+    (post) => post.id == postId,
+    (caller) => _api!.hidePost(caller, postId),
+  );
 
   Future<void> hidePerson(String userId) => _remove(
     (post) => post.authorId == userId,
-    () => _api!.hidePerson(userId),
+    (caller) => _api!.hidePerson(caller, userId),
   );
 
   /// The people this account hid. Straight through; the screen owns the list.
@@ -484,14 +521,15 @@ class CommunityController extends ChangeNotifier {
   Future<void> unhidePerson(String userId) {
     final api = _api;
     if (api == null) return Future.value();
-    final pending = _unhiding[userId];
+    final key = '$_account/$userId';
+    final pending = _unhiding[key];
     if (pending != null) return pending;
     final future = _unhide(api, userId);
-    _unhiding[userId] = future;
+    _unhiding[key] = future;
     unawaited(
       future
           .whenComplete(() {
-            if (identical(_unhiding[userId], future)) _unhiding.remove(userId);
+            if (identical(_unhiding[key], future)) _unhiding.remove(key);
           })
           .catchError((Object _) {}),
     );
@@ -500,14 +538,18 @@ class CommunityController extends ChangeNotifier {
 
   Future<void> _unhide(CommunityApi api, String userId) async {
     final account = _account;
+    final user = _auth!.userId;
+    final caller = _caller;
     try {
-      await api.unhidePerson(userId);
+      await api.unhidePerson(caller, userId);
     } on CommunityException catch (error) {
       if (_disposed) rethrow;
-      await _lostSession(account, error);
+      await _lostSession(account, error, user: user);
       rethrow;
     }
-    if (_disposed) return;
+    // The feed now belongs to whoever is signed in; only this account's own
+    // feed reloads to bring the person's posts back.
+    if (_gone(account: account, user: user)) return;
     await refresh();
   }
 
@@ -516,7 +558,10 @@ class CommunityController extends ChangeNotifier {
     final code = index < 0 ? null : _posts[index].code;
     final account = _account;
     final user = _auth?.userId;
-    await _remove((post) => post.id == postId, () => _api!.deletePost(postId));
+    await _remove(
+      (post) => post.id == postId,
+      (caller) => _api!.deletePost(caller, postId),
+    );
     // The server frees the code, so the milestone can be shared again (R31).
     if (code == null || _gone(account: account, user: user)) return;
     _postedCodes.remove(code);
@@ -529,8 +574,9 @@ class CommunityController extends ChangeNotifier {
     final key = '$account/$code';
     if (api == null || !_sharing.add(key)) return;
     final user = _auth!.userId;
+    final caller = _caller;
     try {
-      await api.createPost(code);
+      await api.createPost(caller, code);
       if (_gone(account: account, user: user)) return;
       _postedCodes.add(code);
       _notify();
@@ -562,12 +608,14 @@ class CommunityController extends ChangeNotifier {
 
   Future<void> deleteAccount() async {
     final api = _api;
-    if (api == null || _deletingAccount) return;
-    _deletingAccount = true;
+    if (api == null) return;
     final account = _account;
+    if (_deletingFor == account) return;
+    _deletingFor = account;
     final user = _auth!.userId;
+    final caller = _caller;
     try {
-      await api.deleteAccount();
+      await api.deleteAccount(caller);
       if (_gone(account: account, user: user)) return;
       _clearSession();
       _notify();
@@ -578,7 +626,7 @@ class CommunityController extends ChangeNotifier {
       await _lostSession(account, error, user: user);
       rethrow;
     } finally {
-      _deletingAccount = false;
+      if (_deletingFor == account) _deletingFor = null;
     }
   }
 
@@ -590,7 +638,7 @@ class CommunityController extends ChangeNotifier {
   }) {
     final api = _api;
     if (api == null) return Future.value(const <AdminPost>[]);
-    return _adminCall(() => api.adminPosts(sort: sort, offset: offset));
+    return _adminCall((_) => api.adminPosts(sort: sort, offset: offset));
   }
 
   Future<void> adminSetHidden(String postId, bool hidden) {
@@ -599,14 +647,18 @@ class CommunityController extends ChangeNotifier {
     return _joined(
       _adminHidden,
       postId,
-      () => api.adminSetHidden(postId, hidden),
+      (caller) => api.adminSetHidden(caller, postId, hidden),
     );
   }
 
   Future<void> adminDeletePost(String postId) {
     final api = _api;
     if (api == null) return Future.value();
-    return _joined(_adminDeleted, postId, () => api.adminDeletePost(postId));
+    return _joined(
+      _adminDeleted,
+      postId,
+      (caller) => api.adminDeletePost(caller, postId),
+    );
   }
 
   /// Resets a member's name, locking it when [lock] is set, and returns the
@@ -621,17 +673,18 @@ class CommunityController extends ChangeNotifier {
     return _joined(
       _adminReset,
       userId,
-      () => api.adminResetName(userId, lock: lock),
+      (caller) => api.adminResetName(caller, userId, lock: lock),
     );
   }
 
-  /// Joins the admin call in flight for [key] and hands back its result, so a
-  /// second tap follows one call.
+  /// Joins this account's admin call in flight for [target] and hands back its
+  /// result, so a second tap follows one call.
   Future<T> _joined<T>(
     Map<String, Future<T>> inFlight,
-    String key,
-    Future<T> Function() call,
+    String target,
+    Future<T> Function(String caller) call,
   ) {
+    final key = '$_account/$target';
     final pending = inFlight[key];
     if (pending != null) return pending;
     final future = _adminCall(call);
@@ -649,17 +702,18 @@ class CommunityController extends ChangeNotifier {
   /// Runs an admin call and reports a revoked session like every other action.
   /// A refused admin role is forgotten with it, so Settings stops offering the
   /// admin screen for an account that lost it.
-  Future<T> _adminCall<T>(Future<T> Function() call) async {
+  Future<T> _adminCall<T>(Future<T> Function(String caller) call) async {
     final account = _account;
+    final user = _auth!.userId;
     try {
-      return await call();
+      return await call(_caller);
     } on CommunityException catch (error) {
       if (_disposed) rethrow;
       if (error.failure == CommunityFailure.notAllowed &&
-          !_gone(account: account)) {
+          !_gone(account: account, user: user)) {
         _forgetAdmin();
       }
-      await _lostSession(account, error);
+      await _lostSession(account, error, user: user);
       rethrow;
     }
   }
@@ -690,11 +744,12 @@ class CommunityController extends ChangeNotifier {
   /// back when the server refuses (R28).
   Future<void> _remove(
     bool Function(FeedPost post) matches,
-    Future<void> Function() call,
+    Future<void> Function(String caller) call,
   ) async {
     if (_api == null) return;
     final account = _account;
     final user = _auth!.userId;
+    final caller = _caller;
     final ids = [
       for (final post in _posts)
         if (matches(post)) post.id,
@@ -704,7 +759,7 @@ class CommunityController extends ChangeNotifier {
     }
     _notify();
     try {
-      await call();
+      await call(caller);
     } on CommunityException catch (error) {
       if (_disposed) return;
       final lost = await _lostSession(account, error, user: user);
@@ -855,11 +910,14 @@ class CommunityController extends ChangeNotifier {
     final feed = _feed;
     try {
       final page = await api.feed(limit: _pageSize);
+      _firstPageDone(feed);
       if (_gone(account: account, feed: feed)) return;
       _keep(page);
       _notify();
     } on CommunityException catch (error) {
-      if (_gone(account: account)) return;
+      _firstPageDone(feed);
+      // A reload a newer feed replaced reports nothing, not even a failure.
+      if (_gone(account: account, feed: feed)) return;
       final lost = await _lostSession(account, error);
       // A member whose page failed sees cantReach; a session that is gone
       // keeps its join tile.
@@ -884,7 +942,12 @@ class CommunityController extends ChangeNotifier {
   /// the paging latch, so the latch is freed here.
   int _newFeed() {
     _loadingMore = false;
-    return ++_feed;
+    return _firstPageFor = ++_feed;
+  }
+
+  /// The first page of [feed] has settled, so paging may resume.
+  void _firstPageDone(int feed) {
+    if (_firstPageFor == feed) _firstPageFor = null;
   }
 
   /// The session-loss path for a `signedOut` failure: it only acts while the

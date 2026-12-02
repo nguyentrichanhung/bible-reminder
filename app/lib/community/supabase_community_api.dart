@@ -19,6 +19,9 @@ const _messageFailures = <String, CommunityFailure>{
   'name_locked': CommunityFailure.nameLocked,
   'already_posted': CommunityFailure.alreadyPosted,
   'not_allowed': CommunityFailure.notAllowed,
+  // A request that reached the server under another session's token; the
+  // account that started it has already moved on, so it is never a sign-out.
+  'wrong_account': CommunityFailure.unknown,
   'unknown_code': CommunityFailure.unknown,
   'bad_kind': CommunityFailure.unknown,
   'bad_sort': CommunityFailure.unknown,
@@ -96,11 +99,13 @@ class SupabaseCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<Profile> setProfile({
+  Future<Profile> setProfile(
+    String caller, {
     required String name,
     required int avatar,
   }) async {
     final data = await _call('set_profile', {
+      'p_as': caller,
       'p_name': name,
       'p_avatar': avatar,
     });
@@ -116,36 +121,37 @@ class SupabaseCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> createPost(String code) async {
-    await _call('create_post', {'p_code': code});
+  Future<void> createPost(String caller, String code) async {
+    await _call('create_post', {'p_as': caller, 'p_code': code});
   }
 
   @override
-  Future<void> deletePost(String postId) async {
-    await _call('delete_post', {'p_post': postId});
+  Future<void> deletePost(String caller, String postId) async {
+    await _call('delete_post', {'p_as': caller, 'p_post': postId});
   }
 
   @override
-  Future<void> react(String postId, Reaction? reaction) async {
+  Future<void> react(String caller, String postId, Reaction? reaction) async {
     await _call('react', {
+      'p_as': caller,
       'p_post': postId,
       'p_kind': reaction == null ? null : _reactionWire[reaction],
     });
   }
 
   @override
-  Future<void> hidePost(String postId) async {
-    await _call('hide_post', {'p_post': postId});
+  Future<void> hidePost(String caller, String postId) async {
+    await _call('hide_post', {'p_as': caller, 'p_post': postId});
   }
 
   @override
-  Future<void> hidePerson(String userId) async {
-    await _call('hide_person', {'p_user': userId});
+  Future<void> hidePerson(String caller, String userId) async {
+    await _call('hide_person', {'p_as': caller, 'p_user': userId});
   }
 
   @override
-  Future<void> unhidePerson(String userId) async {
-    await _call('unhide_person', {'p_user': userId});
+  Future<void> unhidePerson(String caller, String userId) async {
+    await _call('unhide_person', {'p_as': caller, 'p_user': userId});
   }
 
   @override
@@ -164,8 +170,8 @@ class SupabaseCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> deleteAccount() async {
-    await _call('delete_account', {});
+  Future<void> deleteAccount(String caller) async {
+    await _call('delete_account', {'p_as': caller});
   }
 
   @override
@@ -197,18 +203,27 @@ class SupabaseCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> adminSetHidden(String postId, bool hidden) async {
-    await _call('admin_set_hidden', {'p_post': postId, 'p_hidden': hidden});
+  Future<void> adminSetHidden(String caller, String postId, bool hidden) async {
+    await _call('admin_set_hidden', {
+      'p_as': caller,
+      'p_post': postId,
+      'p_hidden': hidden,
+    });
   }
 
   @override
-  Future<void> adminDeletePost(String postId) async {
-    await _call('admin_delete_post', {'p_post': postId});
+  Future<void> adminDeletePost(String caller, String postId) async {
+    await _call('admin_delete_post', {'p_as': caller, 'p_post': postId});
   }
 
   @override
-  Future<String> adminResetName(String userId, {required bool lock}) async {
+  Future<String> adminResetName(
+    String caller,
+    String userId, {
+    required bool lock,
+  }) async {
     final data = await _call('admin_reset_name', {
+      'p_as': caller,
       'p_user': userId,
       'p_lock': lock,
     });

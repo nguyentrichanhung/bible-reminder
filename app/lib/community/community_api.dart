@@ -160,22 +160,30 @@ class AdminPost {
 abstract interface class CommunityApi {
   Future<FeedPage> feed({FeedCursor? before, int limit = 20});
   Future<Profile?> myProfile();
-  Future<Profile> setProfile({required String name, required int avatar});
+  Future<Profile> setProfile(
+    String caller, {
+    required String name,
+    required int avatar,
+  });
   Future<Set<String>> myPostCodes();
-  Future<void> createPost(String code);
-  Future<void> deletePost(String postId);
-  Future<void> react(String postId, Reaction? reaction);
-  Future<void> hidePost(String postId);
-  Future<void> hidePerson(String userId);
-  Future<void> unhidePerson(String userId);
+  Future<void> createPost(String caller, String code);
+  Future<void> deletePost(String caller, String postId);
+  Future<void> react(String caller, String postId, Reaction? reaction);
+  Future<void> hidePost(String caller, String postId);
+  Future<void> hidePerson(String caller, String userId);
+  Future<void> unhidePerson(String caller, String userId);
   Future<List<HiddenPerson>> hiddenPeople();
-  Future<void> deleteAccount();
+  Future<void> deleteAccount(String caller);
   Future<List<AdminPost>> adminPosts({
     required AdminSort sort,
     int offset = 0,
     int limit = 50,
   });
-  Future<void> adminSetHidden(String postId, bool hidden);
-  Future<void> adminDeletePost(String postId);
-  Future<String> adminResetName(String userId, {required bool lock});
+  Future<void> adminSetHidden(String caller, String postId, bool hidden);
+  Future<void> adminDeletePost(String caller, String postId);
+  Future<String> adminResetName(
+    String caller,
+    String userId, {
+    required bool lock,
+  });
 }

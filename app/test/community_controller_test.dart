@@ -1606,7 +1606,7 @@ void main() {
   });
 
   test(
-    'a stale signedOut feed error leaves unavailable, not loading',
+    'a stale signedOut feed error leaves the newer load in charge',
     () async {
       api.feedPosts = [post('p1')];
       final controller = CommunityController(api: api, auth: auth);
@@ -1630,10 +1630,14 @@ void main() {
       feedHold.complete();
       await loading;
 
-      expect(controller.state, CommunityState.unavailable);
+      // The superseded page reports nothing; the account change's own load
+      // settles the state, so the tab never stays on the spinner.
+      expect(controller.state, CommunityState.loading);
+      expect(auth.signOuts, 0);
 
       profileHold.complete();
       await pumpEventQueue();
+      expect(controller.state, CommunityState.member);
     },
   );
 
@@ -1808,5 +1812,110 @@ void main() {
     expect(controller.providers, isEmpty);
     expect(controller.hasMore, isFalse);
     expect(controller.loadingMore, isFalse);
+  });
+  // Every change is made for the account that started it (owner rule
+  // 2026-12-03): a request held across an account switch neither blocks nor
+  // joins the next account's own tap, names its own account to the server
+  // (p_as), and changes nothing for the next account when it lands.
+  final crossAccount =
+      <String, (String, Future<void> Function(CommunityController))>{
+        'saveProfile': (
+          'setProfile',
+          (c) => c.saveProfile(name: 'Ada', avatar: 1),
+        ),
+        'share': ('createPost', (c) => c.share('set:light')),
+        'react': ('react', (c) => c.react('p1', Reaction.amen)),
+        'hidePost': ('hidePost', (c) => c.hidePost('p1')),
+        'hidePerson': ('hidePerson', (c) => c.hidePerson('u2')),
+        'deletePost': ('deletePost', (c) => c.deletePost('p1')),
+        'unhidePerson': ('unhidePerson', (c) => c.unhidePerson('u2')),
+        'deleteAccount': ('deleteAccount', (c) => c.deleteAccount()),
+        'adminSetHidden': (
+          'adminSetHidden',
+          (c) => c.adminSetHidden('p1', true),
+        ),
+        'adminDeletePost': ('adminDeletePost', (c) => c.adminDeletePost('p1')),
+        'adminResetName': (
+          'adminResetName',
+          (c) => c.adminResetName('u2', lock: false),
+        ),
+      };
+  for (final MapEntry(key: name, value: (method, act))
+      in crossAccount.entries) {
+    test(
+      '$name held across an account switch belongs to its account',
+      () async {
+        api.feedPosts = [post('p1'), post('p2', author: 'u2')];
+        auth.userId = 'me';
+        api.profile = reader();
+        final controller = await started();
+        final hold = api.holdNext(method);
+
+        final first = act(controller).then((_) {}, onError: (Object _) {});
+        await pumpEventQueue();
+        api.profile = reader(id: 'b', name: 'Bob');
+        auth.signedInAs('b');
+        await pumpEventQueue();
+        expect(controller.profile?.name, 'Bob');
+
+        // B's own tap goes out on its own; A's held call does not hold it.
+        await act(controller).then((_) {}, onError: (Object _) {});
+        await pumpEventQueue();
+        expect(api.callsOf(method).map((c) => c.caller), ['me', 'b']);
+
+        final signOuts = auth.signOuts;
+        final state = controller.state;
+        final posted = controller.postedCodes;
+        final posts = controller.posts.map((p) => (p.id, p.mine)).toList();
+        final feeds = api.count('feed');
+        hold.complete();
+        await first;
+        await pumpEventQueue();
+
+        // A's late answer changes nothing for B.
+        expect(auth.signOuts, signOuts);
+        expect(controller.state, state);
+        expect(controller.postedCodes, posted);
+        expect(controller.posts.map((p) => (p.id, p.mine)).toList(), posts);
+        expect(api.count('feed'), feeds);
+      },
+    );
+  }
+
+  test(
+    'a page asked for during a refresh waits for the new first page',
+    () async {
+      api.feedPosts = [for (var i = 1; i <= 45; i++) post('p$i')];
+      final controller = await started();
+      final first = api.holdNext('feed');
+
+      final refreshing = controller.refresh();
+      await pumpEventQueue();
+      await controller.loadMore();
+      // The old cursor is about to be replaced, so no page leaves with it.
+      expect(api.count('feed'), 2);
+
+      first.complete();
+      await refreshing;
+      await controller.loadMore();
+      expect(api.count('feed'), 3);
+      expect(controller.posts.map((p) => p.id).toSet(), hasLength(40));
+    },
+  );
+
+  test('a sign-in is not a member until its own profile loads', () async {
+    api.feedPosts = [post('p1')];
+    final controller = await started();
+    expect(controller.state, CommunityState.signedOut);
+    api.profile = reader();
+    final load = api.holdNext('myProfile');
+
+    final signingIn = controller.signIn(SignInProvider.google);
+    await pumpEventQueue();
+    expect(controller.state, CommunityState.loading);
+
+    load.complete();
+    expect(await signingIn, isTrue);
+    expect(controller.state, CommunityState.member);
   });
 }

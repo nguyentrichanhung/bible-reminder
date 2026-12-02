@@ -5,10 +5,13 @@ import 'package:bible_reminder/community/community_auth.dart';
 
 /// One recorded call: the method name and its arguments.
 class ApiCall {
-  const ApiCall(this.method, this.args);
+  const ApiCall(this.method, this.args, {this.caller});
 
   final String method;
   final Map<String, Object?> args;
+
+  /// The account a change was made for (p_as); null for reads.
+  final String? caller;
 
   @override
   String toString() => '$method($args)';
@@ -67,8 +70,9 @@ class FakeCommunityApi implements CommunityApi {
   Future<void> _begin(
     String method, [
     Map<String, Object?> args = const {},
+    String? caller,
   ]) async {
-    calls.add(ApiCall(method, args));
+    calls.add(ApiCall(method, args, caller: caller));
     final queue = _holds[method];
     if (queue != null && queue.isNotEmpty) await queue.removeAt(0).future;
     final next = _nextErrors[method];
@@ -110,11 +114,12 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<Profile> setProfile({
+  Future<Profile> setProfile(
+    String caller, {
     required String name,
     required int avatar,
   }) async {
-    await _begin('setProfile', {'name': name, 'avatar': avatar});
+    await _begin('setProfile', {'name': name, 'avatar': avatar}, caller);
     final current = profile;
     return profile = current == null
         ? Profile(
@@ -142,14 +147,14 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> createPost(String code) async {
-    await _begin('createPost', {'code': code});
+  Future<void> createPost(String caller, String code) async {
+    await _begin('createPost', {'code': code}, caller);
     postCodes.add(code);
   }
 
   @override
-  Future<void> deletePost(String postId) async {
-    await _begin('deletePost', {'postId': postId});
+  Future<void> deletePost(String caller, String postId) async {
+    await _begin('deletePost', {'postId': postId}, caller);
     feedPosts = [
       for (final post in feedPosts)
         if (post.id != postId) post,
@@ -157,23 +162,23 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> react(String postId, Reaction? reaction) async {
-    await _begin('react', {'postId': postId, 'reaction': reaction});
+  Future<void> react(String caller, String postId, Reaction? reaction) async {
+    await _begin('react', {'postId': postId, 'reaction': reaction}, caller);
   }
 
   @override
-  Future<void> hidePost(String postId) async {
-    await _begin('hidePost', {'postId': postId});
+  Future<void> hidePost(String caller, String postId) async {
+    await _begin('hidePost', {'postId': postId}, caller);
   }
 
   @override
-  Future<void> hidePerson(String userId) async {
-    await _begin('hidePerson', {'userId': userId});
+  Future<void> hidePerson(String caller, String userId) async {
+    await _begin('hidePerson', {'userId': userId}, caller);
   }
 
   @override
-  Future<void> unhidePerson(String userId) async {
-    await _begin('unhidePerson', {'userId': userId});
+  Future<void> unhidePerson(String caller, String userId) async {
+    await _begin('unhidePerson', {'userId': userId}, caller);
   }
 
   @override
@@ -183,8 +188,8 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> deleteAccount() async {
-    await _begin('deleteAccount');
+  Future<void> deleteAccount(String caller) async {
+    await _begin('deleteAccount', const {}, caller);
   }
 
   @override
@@ -205,13 +210,16 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<void> adminSetHidden(String postId, bool hidden) async {
-    await _begin('adminSetHidden', {'postId': postId, 'hidden': hidden});
+  Future<void> adminSetHidden(String caller, String postId, bool hidden) async {
+    await _begin('adminSetHidden', {
+      'postId': postId,
+      'hidden': hidden,
+    }, caller);
   }
 
   @override
-  Future<void> adminDeletePost(String postId) async {
-    await _begin('adminDeletePost', {'postId': postId});
+  Future<void> adminDeletePost(String caller, String postId) async {
+    await _begin('adminDeletePost', {'postId': postId}, caller);
     adminFeed = [
       for (final post in adminFeed)
         if (post.id != postId) post,
@@ -219,8 +227,12 @@ class FakeCommunityApi implements CommunityApi {
   }
 
   @override
-  Future<String> adminResetName(String userId, {required bool lock}) async {
-    await _begin('adminResetName', {'userId': userId, 'lock': lock});
+  Future<String> adminResetName(
+    String caller,
+    String userId, {
+    required bool lock,
+  }) async {
+    await _begin('adminResetName', {'userId': userId, 'lock': lock}, caller);
     adminFeed = [
       for (final post in adminFeed)
         post.authorId == userId

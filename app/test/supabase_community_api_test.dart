@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Every SQL parameter name the server accepts.
 const _paramNames = {
+  'p_as',
   'p_name',
   'p_avatar',
   'p_code',
@@ -85,26 +86,47 @@ void main() {
     final requests = <Future<void> Function()>[
       api.feed,
       api.myProfile,
-      () => api.setProfile(name: 'Ada', avatar: 2),
+      () => api.setProfile('me', name: 'Ada', avatar: 2),
       api.myPostCodes,
-      () => api.createPost('painting:seed'),
-      () => api.deletePost('post-1'),
-      () => api.react('post-1', Reaction.amen),
-      () => api.hidePost('post-1'),
-      () => api.hidePerson('user-1'),
-      () => api.unhidePerson('user-1'),
+      () => api.createPost('me', 'painting:seed'),
+      () => api.deletePost('me', 'post-1'),
+      () => api.react('me', 'post-1', Reaction.amen),
+      () => api.hidePost('me', 'post-1'),
+      () => api.hidePerson('me', 'user-1'),
+      () => api.unhidePerson('me', 'user-1'),
       api.hiddenPeople,
-      api.deleteAccount,
+      () => api.deleteAccount('me'),
       () => api.adminPosts(sort: AdminSort.newest),
-      () => api.adminSetHidden('post-1', true),
-      () => api.adminDeletePost('post-1'),
-      () => api.adminResetName('user-1', lock: true),
+      () => api.adminSetHidden('me', 'post-1', true),
+      () => api.adminDeletePost('me', 'post-1'),
+      () => api.adminResetName('me', 'user-1', lock: true),
     ];
     for (final request in requests) {
       await request();
     }
 
     expect(calls, hasLength(requests.length));
+    // Every change names the account it was started for (p_as); reads don't.
+    const changes = {
+      'set_profile',
+      'create_post',
+      'delete_post',
+      'react',
+      'hide_post',
+      'hide_person',
+      'unhide_person',
+      'delete_account',
+      'admin_set_hidden',
+      'admin_delete_post',
+      'admin_reset_name',
+    };
+    for (final (fn, params) in calls) {
+      expect(
+        params['p_as'],
+        changes.contains(fn) ? 'me' : isNull,
+        reason: '$fn p_as',
+      );
+    }
     for (final (fn, params) in calls) {
       expect(
         params.keys.every(_paramNames.contains),
@@ -346,9 +368,9 @@ void main() {
       return null;
     });
 
-    await api.react('post-1', null);
+    await api.react('me', 'post-1', null);
 
     expect(calls.single.$1, 'react');
-    expect(calls.single.$2, {'p_post': 'post-1', 'p_kind': null});
+    expect(calls.single.$2, {'p_as': 'me', 'p_post': 'post-1', 'p_kind': null});
   });
 }
