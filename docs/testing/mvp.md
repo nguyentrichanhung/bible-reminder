@@ -76,3 +76,40 @@ Notes:
 - The reminder cases use a 10-minute window because the alarm is inexact on purpose. `UNVERIFIED` on this pass: lock-screen delivery, the Settings usage-access toggle, and time-zone changes.
 
 - Reminder delivery after the final fixes (2026-12-02 01:27 KST, goal 20, nothing read today): notification posted (channel daily_reminder), lastFiredDate=2026-12-02 recorded, next alarm 2026-12-03 01:27. PASS.
+
+## v1 plan 2
+
+Community against the `bible-reminder-test` project. Build: `cd app && flutter build apk --debug --dart-define-from-file=config/community.test.json`, installed on `emulator-5554` (API 36). Screenshots are `screenshots/v2-*.png`. The live project isn't set up yet (owner decision 2026-12-02): every live row is UNVERIFIED until issue #3 runs it.
+
+| Case | Command | Result |
+|---|---|---|
+| Feed loads while signed out | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Sign in with Google, then Join | live build above | UNVERIFIED: needs the live project (issue #3) |
+| First profile: display name and picture | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Name rules: 2–24 characters, banned words, the 30-day cooldown, the admin lock | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Share from a milestone on Today | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Share from the Album | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Feed paging past the first 20 posts | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Reactions: add, change, remove | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Hide a post | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Hide a person, then unhide in Settings › Hidden people | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Admin: All posts, Hide/Unhide, Delete, Reset name, Lock name | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Sign out | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Delete account, and the dashboard shows no auth user, profile, posts, reactions or hides | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Offline first: no Community request until the Community tab opens | live build above | UNVERIFIED: needs the live project (issue #3) |
+| Keep-alive workflow run | live build above | UNVERIFIED: needs the live project (issue #3) |
+
+### Emulator pass without Supabase config (2026-12-02 22:45 KST)
+
+Build: `cd app && flutter build apk --debug` (no dart-defines, from `ed06b64`), installed over the Plan 1 app on `emulator-5554` (API 36). This checks the no-config fallback and that Plan 1 is unchanged. It does not cover any live row above.
+
+| Case | Command | Result |
+|---|---|---|
+| Upgrade keeps Plan 1 data (goal 20, Test reader, 38 min, reminder 1:27 AM) | install -r, open Today, Settings | PASS |
+| Community tab shows only `Community is unavailable right now`, with no join tile or feed (`v2-community-unconfigured.png`) | tap Community | PASS |
+| Settings has no Community or Admin section (`v2-settings-unconfigured.png`) | open Settings | PASS |
+| Journal Week and Album render as in Plan 1 | tap Journal, Album | PASS |
+| Share entry points | Album shows 0 of 12 paintings, so there is no milestone to share; the hidden-when-unconfigured rule is covered by widget tests | UNVERIFIED on device |
+| Cold start | `am start -W`: TotalTime 11.5–12.7 s on a debug build with host load ~31; the unconfigured path skips Supabase init. Plan 3 measures a release build | UNVERIFIED |
+
+Today read `Today's time isn't ready yet` because the test reader had not been opened today. That is the known Plan 1 follow-up from `main` (`16d0fbf`), not a Plan 2 change.

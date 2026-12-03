@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:bible_reminder/app/app_controller.dart';
+import 'package:bible_reminder/community/community_api.dart';
+import 'package:bible_reminder/community/community_controller.dart';
 import 'package:bible_reminder/data/device_apps.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/reminder_channel.dart';
@@ -16,6 +18,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'fakes/fake_community.dart';
 
 class FakeSource implements UsageSource {
   FakeSource(this.status, [this.seconds]);
@@ -168,8 +172,12 @@ void main() {
   late Directory dir;
   late LocalStore store;
   late AppController controller;
+  late FakeCommunityApi api;
+  late FakeCommunityAuth auth;
 
   setUp(() async {
+    api = FakeCommunityApi();
+    auth = FakeCommunityAuth();
     dir = await Directory.systemTemp.createTemp();
     store = await LocalStore.open(
       // The in-process factory lets a plain pumpAndSettle drive the writes
@@ -194,6 +202,7 @@ void main() {
     bool reminderOn = false,
     ReminderChannel? reminder,
     LocalStore Function(LocalStore inner)? wrapStore,
+    CommunityController? community,
   }) async {
     controller = AppController(
       store: wrapStore?.call(store) ?? store,
@@ -213,7 +222,9 @@ void main() {
         await store.writeSetting(Setting.reminderMinutes, '420');
       }
       await controller.load();
-      await tester.pumpWidget(MyApp(controller: controller));
+      await tester.pumpWidget(
+        MyApp(controller: controller, community: community),
+      );
     });
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_outlined));
@@ -223,6 +234,33 @@ void main() {
 
   bool switchOn(WidgetTester tester) =>
       tester.widget<Switch>(find.byType(Switch)).value;
+
+  /// A controller over the fake server. [userId] is the session the phone
+  /// already holds; null models a person who never joined.
+  CommunityController community({String? userId}) {
+    auth.userId = userId;
+    final controller = CommunityController(api: api, auth: auth);
+    addTearDown(controller.dispose);
+    return controller;
+  }
+
+  Profile reader({bool isAdmin = false}) => Profile(
+    id: 'me',
+    name: 'Grace',
+    avatar: 2,
+    isAdmin: isAdmin,
+    nameLocked: false,
+    nameChangedAt: null,
+  );
+
+  /// Settings now runs past one screen, so a row lower down is scrolled into
+  /// view before its tap.
+  Future<void> tapRow(WidgetTester tester, String label) async {
+    await tester.ensureVisible(find.text(label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('shows goal, reading app and access state', (tester) async {
     await show(tester);
@@ -415,6 +453,140 @@ void main() {
     expect(controller.reminderMinutes, 510);
     expect(reminder.scheduledMinutes, 510);
     expect(find.text('8:30 AM'), findsOneWidget);
+  });
+
+  testWidgets('community section appears only for members', (tester) async {
+    api.profile = reader();
+    await show(tester, community: community(userId: 'me'));
+
+    expect(find.text(S.community), findsOneWidget);
+    expect(find.text(S.nameAndPicture), findsOneWidget);
+    expect(find.text('Grace'), findsOneWidget);
+    expect(find.text(S.hiddenPeople), findsOneWidget);
+    expect(find.text(S.signOut), findsOneWidget);
+    expect(find.text(S.deleteAccount), findsOneWidget);
+    expect(find.text(S.admin), findsNothing);
+  });
+
+  testWidgets('settings without a session makes no Community call', (
+    tester,
+  ) async {
+    await show(tester, community: community(userId: null));
+
+    expect(api.calls, isEmpty);
+    expect(find.text(S.community), findsNothing);
+    expect(find.text(S.signOut), findsNothing);
+  });
+
+  testWidgets('delete account asks first and keeps reading data', (
+    tester,
+  ) async {
+    api.profile = reader();
+    final communityController = community(userId: 'me');
+    final app = await show(tester, community: communityController);
+    final goal = app.goal?.minutes;
+    final days = [
+      for (final day in app.days) '${day.localDateKey}:${day.seconds}',
+    ];
+    final albumSeconds = app.album?.totalSeconds;
+    final unlocked = app.album?.unlockedPieceIds.length;
+
+    await tapRow(tester, S.deleteAccount);
+
+    expect(find.text(S.deleteTitle), findsOneWidget);
+    expect(find.text(S.deleteBody), findsOneWidget);
+    expect(api.count('deleteAccount'), 0);
+
+    await tester.tap(find.text(S.deleteAccount).last);
+    await tester.pumpAndSettle();
+
+    expect(api.count('deleteAccount'), 1);
+    expect(communityController.state, CommunityState.signedOut);
+    expect(app.goal?.minutes, goal);
+    expect(app.days.map((day) => '${day.localDateKey}:${day.seconds}'), days);
+    expect(app.album?.totalSeconds, albumSeconds);
+    expect(app.album?.unlockedPieceIds.length, unlocked);
+    expect(find.text(S.community), findsNothing);
+  });
+
+  testWidgets('a confirmation another account outlived deletes nothing', (
+    tester,
+  ) async {
+    api.profile = reader();
+    final communityController = community(userId: 'me');
+    await show(tester, community: communityController);
+
+    await tapRow(tester, S.deleteAccount);
+    expect(find.text(S.deleteTitle), findsOneWidget);
+    // Another account signs in while the question is still open.
+    auth.signedInAs('b');
+    await tester.pump();
+    await tester.tap(find.text(S.deleteAccount).last);
+    await tester.pumpAndSettle();
+
+    expect(api.count('deleteAccount'), 0);
+  });
+
+  testWidgets('cancel keeps the account', (tester) async {
+    api.profile = reader();
+    final communityController = community(userId: 'me');
+    await show(tester, community: communityController);
+
+    await tapRow(tester, S.deleteAccount);
+    await tester.tap(find.text(S.cancel));
+    await tester.pumpAndSettle();
+
+    expect(api.count('deleteAccount'), 0);
+    expect(communityController.state, CommunityState.member);
+    expect(find.text(S.community), findsOneWidget);
+  });
+
+  testWidgets('a failed delete keeps the account and says Cant reach', (
+    tester,
+  ) async {
+    api.profile = reader();
+    api.failures['deleteAccount'] = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    final communityController = community(userId: 'me');
+    await show(tester, community: communityController);
+
+    await tapRow(tester, S.deleteAccount);
+    await tester.tap(find.text(S.deleteAccount).last);
+    await tester.pumpAndSettle();
+
+    expect(find.text(S.cantReach), findsOneWidget);
+    expect(communityController.state, CommunityState.member);
+    expect(find.text(S.community), findsOneWidget);
+  });
+
+  testWidgets('sign out drops the session even when the call fails', (
+    tester,
+  ) async {
+    api.profile = reader();
+    auth.signOutFailure = const CommunityException(
+      CommunityFailure.unavailable,
+    );
+    final communityController = community(userId: 'me');
+    await show(tester, community: communityController);
+
+    await tapRow(tester, S.signOut);
+
+    expect(tester.takeException(), isNull);
+    expect(communityController.state, CommunityState.signedOut);
+    expect(find.text(S.community), findsNothing);
+  });
+
+  testWidgets('admin row only for admins', (tester) async {
+    api.profile = reader(isAdmin: true);
+    await show(tester, community: community(userId: 'me'));
+
+    expect(find.text(S.admin), findsOneWidget);
+    expect(find.text(S.allPosts), findsOneWidget);
+
+    await tapRow(tester, S.allPosts);
+
+    expect(find.byType(BackButton), findsOneWidget);
   });
 
   testWidgets('iOS hides reading rows', (tester) async {

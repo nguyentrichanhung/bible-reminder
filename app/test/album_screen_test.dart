@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:bible_reminder/app/app_controller.dart';
+import 'package:bible_reminder/community/community_api.dart';
+import 'package:bible_reminder/community/community_controller.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
 import 'package:bible_reminder/domain/goal.dart';
@@ -16,6 +18,8 @@ import 'package:bible_reminder/ui/widgets/painting_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'fakes/fake_community.dart';
 
 class NoReading implements UsageSource {
   @override
@@ -83,6 +87,7 @@ void main() {
     WidgetTester tester, {
     TargetPlatform platform = TargetPlatform.android,
     bool album = true,
+    CommunityController? community,
   }) async {
     controller = AppController(
       store: store,
@@ -95,7 +100,9 @@ void main() {
       await store.writeSetting(Setting.installDate, '2020-01-01');
       await store.writeSetting(Setting.onboardingDone, '1');
       await controller.load();
-      await tester.pumpWidget(MyApp(controller: controller));
+      await tester.pumpWidget(
+        MyApp(controller: controller, community: community),
+      );
     });
     await tester.pump();
     if (album) {
@@ -297,6 +304,8 @@ void main() {
     expect(find.text('Jan 5'), findsOneWidget);
     expect(find.text(S.days(1)), findsOneWidget);
     expect(find.text('Jan 4'), findsOneWidget);
+    // Community is unconfigured in this app, so no milestone can be shared.
+    expect(find.text(S.share), findsNothing);
     expect(
       tester.getTopLeft(seeded).dy,
       lessThan(tester.getTopLeft(find.text(S.days(1))).dy),
@@ -310,6 +319,72 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(BackButton), findsOneWidget);
     expect(find.widgetWithText(AppBar, S.milestones), findsNothing);
+  });
+
+  testWidgets('album rows show Share only for unposted milestones', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
+    final api = FakeCommunityApi()
+      ..postCodes = {'painting:seed'}
+      ..profile = const Profile(
+        id: 'me',
+        name: 'Grace',
+        avatar: 2,
+        isAdmin: false,
+        nameLocked: false,
+        nameChangedAt: null,
+      );
+    final auth = FakeCommunityAuth()..userId = 'me';
+    final community = CommunityController(api: api, auth: auth);
+    addTearDown(community.dispose);
+    await community.start();
+    await show(tester, community: community);
+
+    // painting:seed is posted; goal-days:1 is not.
+    expect(find.text(S.shared), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    final share = find.bySemanticsLabel(S.share);
+    expect(share, findsOneWidget);
+    expect(tester.getSize(share).height, greaterThanOrEqualTo(48));
+    semantics.dispose();
+
+    await tester.ensureVisible(find.text(S.share));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.share));
+    await tester.pumpAndSettle();
+
+    // Shared in place: the album stays, and both rows now read Shared.
+    expect(api.callsOf('createPost').single.args['code'], 'goal-days:1');
+    expect(find.byType(AlbumScreen), findsOneWidget);
+    expect(find.text(S.share), findsNothing);
+    expect(find.text(S.shared), findsNWidgets(2));
+  });
+
+  testWidgets('opening the album makes no call before a tap', (tester) async {
+    await tester.runAsync(
+      () => add('2026-01-04', 4000, DateTime.utc(2026, 1, 5)),
+    );
+    final api = FakeCommunityApi();
+    final community = CommunityController(api: api, auth: FakeCommunityAuth());
+    addTearDown(community.dispose);
+    await show(tester, community: community);
+
+    expect(api.calls, isEmpty);
+    expect(community.state, CommunityState.loading);
+    expect(find.text(S.share), findsNWidgets(2));
+
+    final seeded = find.text(milestoneLabel('painting:seed'));
+    await tester.ensureVisible(seeded);
+    await tester.pumpAndSettle();
+    await tester.tap(seeded);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MilestoneCard), findsOneWidget);
+    expect(find.text(S.share), findsOneWidget);
+    expect(api.calls, isEmpty);
   });
 
   testWidgets('iPhone shows the Screen Time line instead of the summary', (

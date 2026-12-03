@@ -2,45 +2,85 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-void main() {
-  final networkUsage = RegExp(
-    r'''(?:package:(?:http|dio)/|dart:_http|\bHttp(?:Client|Server|Overrides|Request|Response|Headers|Exception|Status|Date|ConnectionInfo)\b|\b(?:http|dio)\s*\.)''',
-    caseSensitive: false,
-  );
+final _networkUsage = RegExp(
+  r'''(?:package:(?:http|dio)/|package:(?:supabase|supabase_flutter|google_sign_in|sign_in_with_apple)/|dart:_http|\bHttp(?:Client|Server|Overrides|Request|Response|Headers|Exception|Status|Date|ConnectionInfo)\b|\b(?:http|dio)\s*\.)''',
+  caseSensitive: false,
+);
 
+/// The only place the Community client may live, and the file inside it that
+/// must stay free of Supabase so fakes and screens can import it.
+const _communityDir = 'lib/community/';
+const _pureApiFile = 'lib/community/community_api.dart';
+
+/// Whether a network-detector match on [path] is allowed. Launch opens no SDK
+/// (R24), so nothing outside the Community directory may match.
+bool networkAllowed(String path) {
+  final file = path.replaceAll(r'\', '/');
+  if (file.startsWith(_communityDir)) return file != _pureApiFile;
+  return false;
+}
+
+Iterable<File> _libDartFiles() =>
+    Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.dart'));
+
+String _normalised(File file) => file.path.replaceAll(r'\', '/');
+
+void main() {
   test('network detector catches common HTTP imports and calls', () {
     for (final source in [
       "import 'package:http/http.dart';",
       "import 'package:dio/dio.dart';",
+      "import 'package:supabase/supabase.dart';",
+      "import 'package:supabase_flutter/supabase_flutter.dart';",
+      "import 'package:google_sign_in/google_sign_in.dart';",
+      "import 'package:sign_in_with_apple/sign_in_with_apple.dart';",
       'HttpClient()',
       'HttpServer.bind(address, port)',
       'http.get(uri)',
       'dio.get(uri)',
     ]) {
-      expect(networkUsage.hasMatch(source), isTrue, reason: source);
+      expect(_networkUsage.hasMatch(source), isTrue, reason: source);
     }
   });
 
-  test('lib Dart source has no matches for common HTTP imports and calls', () {
+  test('launch code may not touch the network', () {
+    // Nothing outside the Community directory may match, so the match itself
+    // is the whole test.
+    expect(networkAllowed('lib/main.dart'), isFalse);
+    expect(networkAllowed('lib/screens/today_screen.dart'), isFalse);
+    expect(networkAllowed(_pureApiFile), isFalse);
+    expect(networkAllowed('lib/community/community_open.dart'), isTrue);
+  });
+
+  test('network code lives only in lib/community/', () {
     final violations = <String>[];
-    for (final file in Directory(
-      'lib',
-    ).listSync(recursive: true).whereType<File>()) {
-      if (!file.path.endsWith('.dart')) continue;
+    var sawClient = false;
+    for (final file in _libDartFiles()) {
+      final path = _normalised(file);
+      if (path.endsWith('community/supabase_community_api.dart')) {
+        sawClient = true;
+      }
+      if (networkAllowed(path)) continue;
       final lines = file.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
-        if (networkUsage.hasMatch(lines[i])) {
-          violations.add('${file.path}:${i + 1}');
-        }
+        if (!_networkUsage.hasMatch(lines[i])) continue;
+        violations.add('$path:${i + 1}');
       }
     }
+    expect(
+      sawClient,
+      isTrue,
+      reason: 'The Supabase client is missing; this guard is not scanning it.',
+    );
     expect(
       violations,
       isEmpty,
       reason:
-          'Remove HTTP networking from lib; the MVP must remain private. '
-          'If networking is genuinely needed, obtain privacy approval and update this guard. '
-          'Matches: ${violations.join(', ')}',
+          'Networking is allowed only in lib/community/ (and not in '
+          'community_api.dart). Matches: ${violations.join(', ')}',
     );
   });
 }

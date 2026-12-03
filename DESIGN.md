@@ -580,6 +580,10 @@ The Android app reuses this system with these approved differences:
 - Muted text `#555` for secondary labels.
 - The cream block `#f4ecd6` marks Today.
 - Locked painting pieces are `#E9E4DA`.
+- Community reuses the tile: white `#ffffff`, 8px radius, `#e6e6e6` hairline, 16px padding. A post adds a 32px avatar, the author's name at 15px w500, a mono line of the card's kind and its age, the milestone card, and a wrap of reaction pills.
+- A reaction pill is a 48px stadium with 16px sides. The reader's own reaction is a `#000000` pill with white text; the other two are white with the hairline border and black text.
+- An avatar is a flat motif at 55% of a circle, 32px in a post. Eight looks: `#dceeb1` leaf, `#c5b0f4` wave, `#f4ecd6` lamp, `#efd4d4` sun, `#c8e6cd` tree, `#f3c9b6` drop, `#1f1d3d` grape with a white motif, `#e4ebd9` bird.
+- The All posts row is that tile with 16px on the left and 8px elsewhere: the author's name, a mono line of the age, the hidden count and Visible or Hidden, and a 48px ⋯ menu for Hide, Delete, Reset name and Lock name. Its Newest / Most hidden sort is a black pill at 6% alpha around one black pill with a white label, 48px tall.
 - Marquee, pricing, footer and magenta are unused: the app has no equivalent.
 
 ## Known Gaps

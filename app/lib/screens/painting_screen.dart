@@ -31,10 +31,7 @@ class PaintingScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AspectRatio(
-                aspectRatio: 1,
-                child: PaintingView(state: state),
-              ),
+              AspectRatio(aspectRatio: 1, child: PaintingView(state: state)),
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(

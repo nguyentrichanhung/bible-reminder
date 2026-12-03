@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/app_controller.dart';
+import '../community/community_controller.dart';
 import '../domain/album.dart';
 import '../domain/milestones.dart';
 import '../domain/usage.dart';
@@ -29,6 +30,7 @@ class TodayScreen extends StatefulWidget {
   const TodayScreen({
     super.key,
     required this.controller,
+    required this.community,
     required this.onEditGoal,
     required this.onSettings,
     required this.onChooseApp,
@@ -36,6 +38,7 @@ class TodayScreen extends StatefulWidget {
   });
 
   final AppController controller;
+  final CommunityController community;
   final VoidCallback onEditGoal;
   final VoidCallback onSettings;
   final VoidCallback onChooseApp;
@@ -56,7 +59,11 @@ class _TodayScreenState extends State<TodayScreen> {
     setState(() => _opening = true);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MilestoneScreen(code: newest.code, album: album),
+        builder: (_) => MilestoneScreen(
+          code: newest.code,
+          album: album,
+          community: widget.community,
+        ),
       ),
     );
     try {

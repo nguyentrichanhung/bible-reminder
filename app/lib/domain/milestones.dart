@@ -21,6 +21,26 @@ MilestoneKind kindOf(String code) => switch (code.split(':').first) {
   _ => throw ArgumentError.value(code, 'code', 'Unknown milestone'),
 };
 
+/// True when the whole code names a milestone this build knows: a newer app can
+/// post a known kind with a value this build has no card for.
+bool isKnownCode(String code) {
+  final MilestoneKind kind;
+  try {
+    kind = kindOf(code);
+  } on ArgumentError {
+    return false;
+  }
+  final value = code.substring(code.indexOf(':') + 1);
+  return switch (kind) {
+    MilestoneKind.painting => albumPictures.any(
+      (picture) => picture.id == value,
+    ),
+    MilestoneKind.set => paintingSets.any((set) => set.id == value),
+    MilestoneKind.goalDays => _goalDayCodes.contains(int.tryParse(value)),
+    MilestoneKind.hours => _hourCodes.contains(int.tryParse(value)),
+  };
+}
+
 Set<String> achievedCodes({required Album album, required int goalDays}) {
   final complete = {
     for (final state in album.pictures)
@@ -51,3 +71,10 @@ String milestoneLabel(String code) {
     MilestoneKind.hours => S.hours(int.parse(value)),
   };
 }
+
+/// The line a post shows under its milestone: `completed a painting`.
+String kindLabel(MilestoneKind kind) => switch (kind) {
+  MilestoneKind.painting => S.kindPainting,
+  MilestoneKind.set => S.kindSet,
+  MilestoneKind.goalDays || MilestoneKind.hours => S.kindMilestone,
+};
