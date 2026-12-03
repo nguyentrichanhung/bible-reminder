@@ -570,6 +570,18 @@ The defining surface of Figma's marketing. Each is a full-content-width panel wi
 6. Keep `{colors.primary}` scarce. If two `button-primary` instances appear in the same viewport, the section is doing too much — neutralize one to `button-secondary`.
 7. Treat `{colors.accent-magenta}` as a single-shot color: one promo CTA per page, never two.
 
+## App (Bible Reminder)
+
+The Android app reuses this system with these approved differences:
+
+- Canvas `#f7f7f5`, with white `#ffffff` tiles on it.
+- Newsreader for titles, figures and verses; Inter Tight replaces figmaSans; JetBrains Mono at 11px in sentence case for dates and facts.
+- Ribbon `#9E2B25` is the only accent, on progress and today only.
+- Muted text `#555` for secondary labels.
+- The cream block `#f4ecd6` marks Today.
+- Locked painting pieces are `#E9E4DA`.
+- Marquee, pricing, footer and magenta are unused: the app has no equivalent.
+
 ## Known Gaps
 
 - The exact pastel hex values of `{colors.block-*}` are derived from screenshot pixels; the production source likely uses named tokens that aren't exposed via CSS variables. Treat the documented hex values as faithful approximations rather than exact brand specs.

@@ -27,6 +27,7 @@ class AndroidUsageSource implements UsageSource {
           'date': day.localDateKey,
           'startUtcMs': day.startUtc.millisecondsSinceEpoch,
           'endUtcMs': day.endUtc.millisecondsSinceEpoch,
+          'countFromMs': day.countFrom?.millisecondsSinceEpoch,
         },
       );
       if (result == null || result['date'] != day.localDateKey) {
@@ -36,6 +37,7 @@ class AndroidUsageSource implements UsageSource {
         'measured' => UsageStatus.measured,
         'permissionMissing' => UsageStatus.permissionMissing,
         'pending' => UsageStatus.pending,
+        'readerMissing' => UsageStatus.readerMissing,
         _ => UsageStatus.unavailable,
       };
       final seconds = result['seconds'];

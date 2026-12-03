@@ -7,10 +7,10 @@ import 'usage_source.dart';
 
 UsageSource createUsageSource({
   required TargetPlatform platform,
-  required String readerPackage,
+  String? readerPackage,
 }) {
   if (platform == TargetPlatform.android) {
-    return AndroidUsageSource(readerPackage: readerPackage);
+    return AndroidUsageSource(readerPackage: readerPackage ?? '');
   }
   if (platform == TargetPlatform.iOS) {
     return IOSUsageSource();

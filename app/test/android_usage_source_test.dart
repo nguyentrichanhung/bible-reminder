@@ -29,6 +29,7 @@ void main() {
             'date': day.localDateKey,
             'startUtcMs': day.startUtc.millisecondsSinceEpoch,
             'endUtcMs': day.endUtc.millisecondsSinceEpoch,
+            'countFromMs': null,
           });
           return {
             'date': day.localDateKey,
@@ -40,6 +41,43 @@ void main() {
         .readDay(day);
     expect(value.status, UsageStatus.measured);
     expect(value.seconds, 12);
+  });
+  test('the switch cutoff travels as countFromMs', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(
+            (call.arguments as Map)['countFromMs'],
+            DateTime.utc(2026, 12, 1, 10).millisecondsSinceEpoch,
+          );
+          return {
+            'date': day.localDateKey,
+            'status': 'measured',
+            'seconds': 12,
+          };
+        });
+    final value = await AndroidUsageSource(readerPackage: 'reader').readDay(
+      DayWindow(
+        localDateKey: day.localDateKey,
+        startUtc: day.startUtc,
+        endUtc: day.endUtc,
+        countFrom: DateTime.utc(2026, 12, 1, 10),
+      ),
+    );
+    expect(value.status, UsageStatus.measured);
+  });
+  test('a removed reading app maps to readerMissing', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          channel,
+          (_) async => {
+            'date': day.localDateKey,
+            'status': 'readerMissing',
+          },
+        );
+    final value = await AndroidUsageSource(readerPackage: 'reader')
+        .readDay(day);
+    expect(value.status, UsageStatus.readerMissing);
+    expect(value.seconds, isNull);
   });
   test('permission denial never becomes zero', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

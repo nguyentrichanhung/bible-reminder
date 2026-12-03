@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bible_reminder/app/app_controller.dart';
 import 'package:bible_reminder/data/ios_usage_source.dart';
 import 'package:bible_reminder/data/local_store.dart';
 import 'package:bible_reminder/data/usage_source.dart';
@@ -7,6 +8,8 @@ import 'package:bible_reminder/data/usage_source_factory.dart';
 import 'package:bible_reminder/domain/goal.dart';
 import 'package:bible_reminder/domain/usage.dart';
 import 'package:bible_reminder/main.dart';
+import 'package:bible_reminder/ui/format.dart';
+import 'package:bible_reminder/ui/strings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -65,69 +68,54 @@ void main() {
             databaseFactory: databaseFactoryFfi,
             path: '${dir.path}/test.db',
           );
-          await store.save(Goal.parse('15')!);
+          await store.saveGoal(Goal.parse('15')!);
+          await store.writeSetting(Setting.onboardingDone, '1');
+          await store.writeSetting(Setting.installDate, '2025-01-01');
         });
         addTearDown(() async {
           await store.close();
           await dir.delete(recursive: true);
         });
-        late Future<void> refresh;
         final source = reportOnly
             ? ReportOnlySource()
             : createUsageSource(
                 platform: TargetPlatform.iOS,
                 readerPackage: 'reader',
               );
+        final controller = AppController(
+          store: store,
+          sourceFor: (_) => source,
+          clock: () => DateTime(2026),
+          platform: TargetPlatform.iOS,
+        );
         await tester.runAsync(() async {
-          await tester.pumpWidget(
-            MyApp(
-              store: store,
-              usageSource: source,
-              clock: () => DateTime(2026),
-              onRefreshStarted: (f) => refresh = f,
-            ),
-          );
-          await refresh;
-          await store.load();
+          await tester.pumpWidget(MyApp(controller: controller));
+          await controller.load();
         });
         await tester.pump();
         expect(
-          find.text(
-            reportOnly
-                ? 'Số liệu chỉ có trong báo cáo trên iPhone.'
-                : 'Môi trường này không thể đo.',
-          ),
+          find.text(reportOnly ? S.reportOnly : S.cantMeasure),
           findsOneWidget,
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
-        expect(find.text('0 phút'), findsNothing);
-        expect(find.textContaining('chưa có số liệu'), findsWidgets);
-        await tester.tap(find.text('Xem biểu đồ'));
+        expect(find.byKey(const ValueKey('today-minutes')), findsNothing);
+        expect(find.text(S.noData), findsNWidgets(2));
+        await tester.tap(find.text(S.tabs[1]).last);
         await tester.pumpAndSettle();
-        expect(
-          find.text(
-            reportOnly
-                ? 'Số liệu chỉ có trong báo cáo Apple Screen Time.'
-                : '1/1/2026: Không thể đo.',
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('0 phút'), findsNothing);
-        await tester.tap(find.text('Bộ tranh'));
+        expect(find.text(S.noData), findsOneWidget);
+        await tester.tap(find.text(S.tabs[2]).last);
         await tester.pumpAndSettle();
-        expect(find.text('Đã mở 0/3 mảnh'), findsWidgets);
+        expect(find.text(S.reportOnly), findsOneWidget);
+        expect(find.text(S.locked), findsWidgets);
+        expect(find.textContaining('paintings ·'), findsNothing);
+        expect(find.text(formatDuration(0)), findsNothing);
         expect(
-          find.text(
-            'Bộ tranh không thể tích lũy phút trên iPhone vì số liệu chỉ có trong báo cáo Apple Screen Time.',
-          ),
-          findsOneWidget,
+          (await tester.runAsync(store.readAlbum))!.unlockedPieceIds,
+          isEmpty,
         );
-        expect(find.textContaining('Mốc tiếp theo:'), findsNothing);
-        expect(find.text('0 phút'), findsNothing);
-        expect(await tester.runAsync(store.readUnlockedPieces), isEmpty);
         expect(
           await tester.runAsync(
-            () => store.readDays('platform', '2026-01-01', '2026-01-02'),
+            () => store.readDays('2026-01-01', '2026-01-02'),
           ),
           isEmpty,
         );
